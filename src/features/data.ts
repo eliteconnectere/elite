@@ -4,6 +4,8 @@ export type Recipient = {
   email: string;
   name: string;
   company: string;
+  /** Best-effort website candidate derived from a custom email domain or supplied in the import. */
+  website?: string;
   status: Status;
   reason: string;
 };
@@ -13,6 +15,8 @@ export type Generated = {
   email: string;
   name: string;
   company: string;
+  /** Website candidate used to resolve the {website} merge tag. */
+  website?: string;
   template: "A" | "B";
   subject: string;
   body: string;
@@ -32,6 +36,20 @@ export type Profile = {
   /** epoch ms until which the profile is resting after hitting its cap */
   exhaustedUntil: number | null;
 };
+const FREE_EMAIL_DOMAINS = new Set([
+  "gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.uk", "yahoo.com.au",
+  "outlook.com", "hotmail.com", "hotmail.co.uk", "live.com", "msn.com",
+  "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com",
+  "gmx.com", "mail.com", "yandex.com", "ymail.com", "fastmail.com",
+]);
+
+/** Derive a website candidate only from a business/custom email domain, never a free mailbox provider. */
+export function websiteFromEmail(email: string): string {
+  const domain = email.trim().toLowerCase().split("@")[1]?.replace(/^www\./, "") ?? "";
+  if (!domain || FREE_EMAIL_DOMAINS.has(domain) || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(domain)) return "";
+  return `https://${domain}`;
+}
+
 const KNOWN_TYPO_DOMAINS = new Set([
   "gmaill.com", "gmai.com", "gmial.com", "gamil.com", "gmaill.con", "gmail.con",
   "yaho.com", "yahooo.com", "yaho.con", "yahoo.con",
@@ -72,6 +90,7 @@ export function parseList(raw: string): Recipient[] {
       email,
       name,
       company,
+      website: websiteFromEmail(email),
       status,
       reason,
     });
@@ -79,7 +98,19 @@ export function parseList(raw: string): Recipient[] {
   return out;
 }
 
-/** Parse a plain-text or CSV recipient file, retaining name/company columns when supplied. */
+/** Normalize an explicitly supplied website URL without inventing a domain. */
+function normalizeWebsite(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  try {
+    const url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString().replace(/\/$/, "") : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Parse a plain-text or CSV recipient file, retaining name/company/website columns when supplied. */
 export function parseRecipientFileText(raw: string): Recipient[] {
   const source = raw.replace(/^\uFEFF/, "").trim();
   if (!source) return [];
@@ -104,6 +135,7 @@ export function parseRecipientFileText(raw: string): Recipient[] {
   if (emailIndex < 0) return parseList(source);
   const nameIndex = header.findIndex(value => ["name", "fullname", "contactname", "firstandlastname"].includes(value));
   const companyIndex = header.findIndex(value => ["company", "organization", "organisation", "business"].includes(value));
+  const websiteIndex = header.findIndex(value => ["website", "url", "domain", "weburl"].includes(value));
   const seen = new Set<string>();
   const result: Recipient[] = [];
   for (const line of source.split(/\r?\n/).slice(1)) {
@@ -121,13 +153,15 @@ export function parseRecipientFileText(raw: string): Recipient[] {
       reason: isDuplicate ? "This email address appears more than once in the imported file; quarantined before sending." : validated.reason,
       name: nameIndex >= 0 && cells[nameIndex] ? cells[nameIndex]! : validated.name,
       company: companyIndex >= 0 && cells[companyIndex] ? cells[companyIndex]! : validated.company,
+      website: websiteIndex >= 0 && cells[websiteIndex] ? normalizeWebsite(cells[websiteIndex]!) : validated.website,
     });
   }
   return result;
 }
 
-/** Replaces canonical and legacy-cased merge tags without leaving unresolved tokens. */
+/** Replaces supported merge tags. Unknown website values resolve to an empty string, never a literal token. */
 export const fill = (text: string, r: Recipient) =>
   text
     .replace(/\{\{\s*name\s*\}\}|\{\s*name\s*\}/gi, r.name)
-    .replace(/\{\{\s*company\s*\}\}|\{\s*company\s*\}/gi, r.company);
+    .replace(/\{\{\s*company\s*\}\}|\{\s*company\s*\}/gi, r.company)
+    .replace(/\{\{\s*website\s*\}\}|\{\s*website\s*\}/gi, r.website ?? "");
