@@ -8147,8 +8147,8 @@ onExecuteCurrentCampaign={async () => {
             if (action === "remove_first_validated") {
               const amount = Number(count);
               if (!validated || !Number.isInteger(amount) || amount < 1 || amount > recipients.length) return false;
-              if (engine === "sending" || engine === "paused") {
-                toast.error("Pause or stop the active campaign before changing its validated recipient list.");
+              if (engine === "sending") {
+                toast.error("The campaign is still sending. Pause it first, then ask Rex to remove contacts. No contacts were changed.");
                 return false;
               }
               const approved = window.confirm(
