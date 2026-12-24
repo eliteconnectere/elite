@@ -1614,6 +1614,18 @@ function Workspace() {
         // directly so older campaigns still reconcile from the canonical ledger.
         const state = await getWorkspaceCampaignState({ data: { campaignId: trackedCampaignId } });
         if (cancelled) return;
+        const statuses = new Map(state.recipients.map((row) => [row.email.trim().toLowerCase(), row.status]));
+        const reconciled = generatedRef.current.map((row) => {
+          const status = statuses.get(row.email.trim().toLowerCase());
+          if (!status) return row;
+          return {
+            ...row,
+            sent: status === "sent" ? true : row.sent,
+            blocked: status !== "pending" && status !== "sent" ? true : false,
+          };
+        });
+        generatedRef.current = reconciled;
+        setGenerated(reconciled);
         setWorkerCounts({
           campaignId: trackedCampaignId,
           total: state.total,
@@ -1625,6 +1637,14 @@ function Workspace() {
           lastError: state.campaign.last_error ?? null,
           senderEmail: null,
         });
+        if (state.campaign.status === "ready" && autoResumePreferenceReady && autoResumeEnabled
+          && !(eraseRequest && new Date(eraseRequest.expires_at).getTime() <= Date.now())) {
+          persistentWorkspaceCampaignIdRef.current = trackedCampaignId;
+          activeCampaignIdRef.current = trackedCampaignId;
+          setEngine("paused");
+          try { localStorage.setItem(campaignResumeKey(uid), "1"); } catch {}
+          window.setTimeout(() => resumePausedCampaign("automatic"), 0);
+        }
       } else {
         // No selected campaign: keep the latest summary for the tracker panel only.
         const latest = result.latestWorkerCounts;
