@@ -2268,7 +2268,7 @@ function AssistantReply({
   onCancelLogout: () => void;
 }) {
   // Legacy routine-action approval cards are suppressed. Send approvals and the existing Logout confirmation remain visible.
-  content = content.replace(/\[\[REX_(?!CHAT_APPROVAL|LOGOUT_APPROVAL|UTILITY_APPROVAL)[A-Z0-9_]+(?:_APPROVAL)?(?::[^\]]*)?\]\]/gi, "");
+  content = content.replace(/\[\[REX_(?!CHAT_APPROVAL|LOGOUT_APPROVAL|UTILITY_APPROVAL|UTILITY_DONE|UTILITY_CANCELLED|UTILITY_FAILED|UTILITY_EXPIRED)[A-Z0-9_]+(?:_APPROVAL)?(?::[^\]]*)?\]\]/gi, "");
   const m = content.match(/\[\[SHOW:([a-z0-9-]+)\]\]/i);
   const g = content.match(/\[\[GO:([a-z0-9-]+)\]\]/i);
   const destinationLabelMarker = content.match(/\[\[DESTINATION_LABEL:([^\]]+)\]\]/i);
