@@ -326,18 +326,19 @@ export async function teamOwnerBillingForMember(memberUserId: string, memberEmai
     ensureBilling(seat.owner_user_id),
   ]);
   const ownerEnt = await entitlementsFor(ownerRow, ownerUser.user?.email);
-  if (
-    ownerEnt.plan !== "promaxx" &&
-    ownerEnt.plan !== "premium" &&
-    ownerEnt.plan !== "company"
-  ) {
-    return null;
-  }
+  const activePaidPlan =
+    Boolean(ownerRow.subscribed_until && new Date(ownerRow.subscribed_until).getTime() > Date.now()) &&
+    ["starter", "standard", "premium", "promaxx"].includes(String(ownerEnt.plan));
+  const activeCompanyPlan = ownerEnt.plan === "company" && ownerEnt.company === true;
+  if (!activePaidPlan && !activeCompanyPlan) return null;
   // Any existing subscription warning immediately suspends inherited hotspot
   // entitlements; the member keeps their own account and private data.
   if (ownerEnt.sharingBlocked) return null;
-  const planKey = ownerEnt.plan === "premium" ? "premium" : "promaxx";
-  const p = PLANS[planKey];
+  // Company inherits the highest Company allowance; other seats inherit the
+  // owner's actual active paid tier, including Starter and Standard.
+  const planKey = ownerEnt.plan === "company" ? "promaxx" : ownerEnt.plan;
+  if (!Object.prototype.hasOwnProperty.call(PLANS, planKey)) return null;
+  const p = PLANS[planKey as keyof typeof PLANS];
   // Personal Gmail cap for this assistant (owner-set), not full plan profiles
   const personalCap = seat.max_gmail_profiles ?? 1;
   return {
