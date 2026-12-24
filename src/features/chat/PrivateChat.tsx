@@ -960,7 +960,7 @@ function Conversation({
     e.target.value = "";
     if (!f) return;
     if (!f.type.startsWith("image/")) return void toast.error("Only images can be sent.");
-    if (f.size > 10 * 1024 * 1024) return void toast.error("Images must be under 10 MB.");
+    if (f.size > 5 * 1024 * 1024) return void toast.error("Images must be 5 MB or smaller.");
     setEditing(null);
     setDraft({ file: f, preview: URL.createObjectURL(f) });
   }
