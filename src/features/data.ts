@@ -1,11 +1,23 @@
 export type Status = "valid" | "duplicate" | "risky";
 
+export type WebsiteInsights = {
+  status: "inspected" | "unavailable" | "no_website";
+  title?: string;
+  description?: string;
+  businessName?: string;
+  headings?: string[];
+  summary?: string;
+  reason?: string;
+};
+
 export type Recipient = {
   email: string;
   name: string;
   company: string;
   /** Best-effort website candidate derived from a custom email domain or supplied in the import. */
   website?: string | undefined;
+  /** Public website findings collected only when a template contains {website}. */
+  websiteInsights?: WebsiteInsights | undefined;
   status: Status;
   reason: string;
 };
@@ -17,6 +29,7 @@ export type Generated = {
   company: string;
   /** Website candidate used to resolve the {website} merge tag. */
   website?: string;
+  websiteInsights?: WebsiteInsights | undefined;
   template: "A" | "B";
   subject: string;
   body: string;
