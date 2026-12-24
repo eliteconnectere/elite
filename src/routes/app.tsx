@@ -2041,7 +2041,8 @@ function Workspace() {
       // Multi-Recipient mode sends one identical message to the whole audience. Resolve
       // legacy merge tags to neutral copy instead of exposing raw placeholders.
       .replace(/\{\{\s*name\s*\}\}|\{\s*name\s*\}/gi, "there")
-      .replace(/\{\{\s*company\s*\}\}|\{\s*company\s*\}/gi, "your organisation");
+      .replace(/\{\{\s*company\s*\}\}|\{\s*company\s*\}/gi, "your organisation")
+      .replace(/\{\{\s*website\s*\}\}|\{\s*website\s*\}/gi, "");
     return list.map((r, i) => {
       const slot: "A" | "B" = useRotation ? (i % 2 === 1 ? "B" : "A") : (twoWay && !hasA && hasB ? "B" : "A");
       const tpl = slot === "B" ? tplB : tplA;
@@ -2051,6 +2052,7 @@ function Workspace() {
         email: r.email,
         name: r.name,
         company: r.company,
+        website: r.website ?? "",
         template: slot,
         subject: complete ? (mode === "group" ? fillGroup(tpl.subject) : fill(tpl.subject, r)) : "",
         body: complete ? (mode === "group" ? fillGroup(tpl.body) : fill(tpl.body, r)) : "",
@@ -8425,7 +8427,7 @@ onExecuteCurrentCampaign={async () => {
               };
             }
             if (areas.includes("recipients")) {
-              snapshot.recipients = recipients.slice(0, 50).map(({ email, name, company, status, reason }) => ({ email, name, company, status, reason }));
+              snapshot.recipients = recipients.slice(0, 50).map(({ email, name, company, website, status, reason }) => ({ email, name, company, website: website ?? "", status, reason }));
               snapshot.recipientsTruncated = recipients.length > 50;
             }
             if (areas.includes("drafts")) {
@@ -8433,7 +8435,7 @@ onExecuteCurrentCampaign={async () => {
                 templateA: { subject: tplA.subject.slice(0, 200), body: tplA.body.slice(0, 2_000) },
                 templateB: { subject: tplB.subject.slice(0, 200), body: tplB.body.slice(0, 2_000) },
               };
-              snapshot.generatedMessages = generated.slice(0, 8).map(({ email, name, company, template, subject, body, sent }) => ({ email, name, company, template, subject: subject.slice(0, 200), body: body.slice(0, 1_000), sent }));
+              snapshot.generatedMessages = generated.slice(0, 8).map(({ email, name, company, website, template, subject, body, sent }) => ({ email, name, company, website: website ?? "", template, subject: subject.slice(0, 200), body: body.slice(0, 1_000), sent }));
               snapshot.generatedMessagesTruncated = generated.length > 8;
             }
             if (areas.includes("sending_capacity")) {
@@ -8485,11 +8487,11 @@ onExecuteCurrentCampaign={async () => {
               engineStatus: engine,
               validated,
               totalRecipients: recipients.length,
-              recipients: recipients.slice(0, 100).map(({ email, name, company, status, reason }) => ({ email, name, company, status, reason })),
+              recipients: recipients.slice(0, 100).map(({ email, name, company, website, status, reason }) => ({ email, name, company, website: website ?? "", status, reason })),
               templateA: { subject: tplA.subject, body: tplA.body },
               templateB: { subject: tplB.subject, body: tplB.body },
               generatedCount: generated.length,
-              generatedMessages: generated.slice(0, 100).map(({ email, name, company, template, subject, body, sent }) => ({ email, name, company, template, subject, body, sent })),
+              generatedMessages: generated.slice(0, 100).map(({ email, name, company, website, template, subject, body, sent }) => ({ email, name, company, website: website ?? "", template, subject, body, sent })),
               campaignSentCount: sentCount,
               localWorkspaceRunCache: campaignRuns.slice(0, 5).map(run => ({ id: run.id, status: run.status, startedAt: run.startedAt, sentCount: run.sentCount, skippedCount: run.skippedCount, failedCount: run.failedCount })),
               quarantinedCount: quarantineVault.length,
