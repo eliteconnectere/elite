@@ -4038,29 +4038,52 @@ function removeCategory(kind: "duplicate" | "risky") {
   }, 2000);
   const editListPress = useLongPress(() => {
     if (recipients.length === 0) return;
-    const suggestedCount = entitlements?.sent24h ?? 0;
+    // Use exact recipient-level delivery evidence, not the aggregate 24HR
+    // entitlement counter and never a blind slice of the raw list.
+    const sentKeys = new Set([
+      ...generated.filter((g) => g.sent).map((g) => g.email.trim().toLowerCase()),
+      ...sentRecipientEmails.map((email) => email.trim().toLowerCase()),
+    ]);
+    const sentInCurrentList = recipients.filter((r) => sentKeys.has(r.email.trim().toLowerCase()));
+    const suggestedCount = sentInCurrentList.length;
+    const activityCount = entitlements?.sent24h ?? 0;
+    if (suggestedCount === 0) {
+      toast.info("No confirmed-sent addresses were found in this recipient list. Nothing was removed.");
+      return;
+    }
     const answer = window.prompt(
-      `24HR sending activity: ${suggestedCount.toLocaleString()} emails. How many email addresses should be removed from the beginning of the current recipient list? (1–${recipients.length})`,
+      `Confirmed sent in this list: ${suggestedCount.toLocaleString()} (24HR account activity: ${activityCount.toLocaleString()}). How many confirmed-sent addresses should be removed? Duplicate and risky addresses that have not been sent will be kept.`,
       String(suggestedCount),
     );
     if (answer === null) return;
     const count = Number(answer.trim());
-    if (!Number.isSafeInteger(count) || count < 1 || count > recipients.length) {
-      toast.error(`Enter a whole number from 1 to ${recipients.length.toLocaleString()}.`);
+    if (!Number.isSafeInteger(count) || count < 1 || count > suggestedCount) {
+      toast.error(`Enter a whole number from 1 to ${suggestedCount.toLocaleString()}.`);
       return;
     }
-    const removed = recipients.slice(0, count);
-    const keep = recipients.slice(count);
+    // Remove the requested number of confirmed-sent rows in their current list
+    // order. All unsent valid, duplicate, and risky rows remain untouched.
+    let remainingToRemove = count;
+    const removed: Recipient[] = [];
+    const keep = recipients.filter((r) => {
+      if (remainingToRemove > 0 && sentKeys.has(r.email.trim().toLowerCase())) {
+        removed.push(r);
+        remainingToRemove -= 1;
+        return false;
+      }
+      return true;
+    });
     archiveToVault(removed);
-    const sent = new Set(generated.filter((g) => g.sent).map((g) => g.email.trim().toLowerCase()));
-    const nextGenerated = buildGenerated(keep).map((g) => ({ ...g, sent: sent.has(g.email.trim().toLowerCase()) }));
+    const nextGenerated = buildGenerated(keep).map((g) => ({
+      ...g,
+      sent: sentKeys.has(g.email.trim().toLowerCase()),
+    }));
     setRecipients(keep);
     setRaw(keep.map((r) => r.email).join("\n"));
     setGenerated(nextGenerated);
     generatedRef.current = nextGenerated;
     setTo((currentTo) => Math.min(currentTo, Math.max(keep.length, 1)));
-    setTab("valid");
-    toast.success(`Removed ${count.toLocaleString()} email address(es) from the active recipient list. They were saved in Vault.`);
+    toast.success(`Removed ${removed.length.toLocaleString()} confirmed-sent address(es). Unsent, duplicate, and risky addresses were kept; removed addresses were saved in Vault.`);
   }, 2500);
 
 
