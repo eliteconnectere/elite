@@ -85,6 +85,31 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component", route: typeof window !== "undefined" ? window.location.pathname : "server" });
+
+    // A deployment can replace hashed JS chunks while an installed PWA still
+    // holds an older page shell. Recover once by updating the worker, clearing
+    // the old runtime caches, and loading the current production entry point.
+    const message = error instanceof Error ? error.message : String(error);
+    if (/importing a module script failed|failed to fetch dynamically imported module|loading chunk .* failed/i.test(message)) {
+      const recoveryKey = "ec-module-load-recovery-v1";
+      try {
+        if (sessionStorage.getItem(recoveryKey) !== "1") {
+          sessionStorage.setItem(recoveryKey, "1");
+          void (async () => {
+            if ("caches" in window) {
+              await Promise.all(["ec-assets", "ec-pages", "ec-assets-v2", "ec-pages-v2"].map((name) => caches.delete(name)));
+            }
+            const registration = "serviceWorker" in navigator
+              ? await navigator.serviceWorker.getRegistration().catch(() => undefined)
+              : undefined;
+            await registration?.update().catch(() => undefined);
+            window.location.reload();
+          })();
+        }
+      } catch {
+        // Storage can be unavailable in private browsing; keep the error screen usable.
+      }
+    }
   }, [error]);
 
   async function copyDiagnostic() {
@@ -229,6 +254,31 @@ function RootComponent() {
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
+    // A successful app mount means any one-time module-load recovery worked.
+    try { sessionStorage.removeItem("ec-module-load-recovery-v1"); } catch { /* storage may be disabled */ }
+    // Recover from Vite's dynamic-import preload failures without trapping users
+    // on a stale service-worker page shell.
+    const onPreloadError = (event: Event) => {
+      event.preventDefault();
+      const key = "ec-module-load-recovery-v1";
+      try {
+        if (sessionStorage.getItem(key) === "1") return;
+        sessionStorage.setItem(key, "1");
+        void (async () => {
+          if ("caches" in window) {
+            await Promise.all(["ec-assets", "ec-pages", "ec-assets-v2", "ec-pages-v2"].map((name) => caches.delete(name)));
+          }
+          const registration = "serviceWorker" in navigator
+            ? await navigator.serviceWorker.getRegistration().catch(() => undefined)
+            : undefined;
+          await registration?.update().catch(() => undefined);
+          window.location.reload();
+        })();
+      } catch {
+        window.location.reload();
+      }
+    };
+    window.addEventListener("vite:preloadError", onPreloadError);
     void import("../lib/pwa")
       .then((m) => m.registerAppWorker())
       .catch((error) => {
@@ -247,6 +297,7 @@ function RootComponent() {
     return () => {
       window.removeEventListener("offline", sync);
       window.removeEventListener("online", back);
+      window.removeEventListener("vite:preloadError", onPreloadError);
     };
   }, [queryClient]);
 
