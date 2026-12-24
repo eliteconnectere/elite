@@ -202,6 +202,11 @@ export const Route = createFileRoute("/app")({
 const TEMPLATE_A = { subject: "", body: "" };
 const TEMPLATE_B = { subject: "", body: "" };
 const campaignResumeKey = (accountId: string) => `ec-engine-resume:${accountId}`;
+const campaignManualPauseKey = (accountId: string) => `ec-engine-manual-pause:${accountId}`;
+function isCampaignManuallyPaused(accountId: string) {
+  try { return localStorage.getItem(campaignManualPauseKey(accountId)) === "1"; }
+  catch { return false; }
+}
 /** Campaign currently delivered by the Railway Background Worker for this account. */
 const workerCampaignKey = (accountId: string) => `dm-worker-campaign:${accountId}`;
 const twoWayRotationPreferenceKey = (accountId: string) => `ec-engine-two-way-rotation:${accountId}`;
@@ -1601,7 +1606,7 @@ function Workspace() {
         // A browser campaign left in server state "ready" was interrupted
         // without an intentional Pause/Cancel. Recover it even if iOS killed
         // the app before pagehide could write the local resume marker.
-        if (trackedRun.serverStatus === "ready" && autoResumePreferenceReady && autoResumeEnabled
+        if (trackedRun.serverStatus === "ready" && !isCampaignManuallyPaused(uid) && autoResumePreferenceReady && autoResumeEnabled
           && !(eraseRequest && new Date(eraseRequest.expires_at).getTime() <= Date.now())) {
           persistentWorkspaceCampaignIdRef.current = trackedRun.id;
           activeCampaignIdRef.current = trackedRun.id;
@@ -1637,7 +1642,7 @@ function Workspace() {
           lastError: state.campaign.last_error ?? null,
           senderEmail: null,
         });
-        if (state.campaign.status === "ready" && autoResumePreferenceReady && autoResumeEnabled
+        if (state.campaign.status === "ready" && !isCampaignManuallyPaused(uid) && autoResumePreferenceReady && autoResumeEnabled
           && !(eraseRequest && new Date(eraseRequest.expires_at).getTime() <= Date.now())) {
           persistentWorkspaceCampaignIdRef.current = trackedCampaignId;
           activeCampaignIdRef.current = trackedCampaignId;
@@ -3103,12 +3108,13 @@ function removeCategory(kind: "duplicate" | "risky") {
         ? { ...run, status, finishedAt: new Date().toISOString() } : run));
     }
     if (status !== "paused" && uid) {
-      try { localStorage.removeItem(campaignResumeKey(uid)); } catch {}
+      try { localStorage.removeItem(campaignResumeKey(uid)); localStorage.removeItem(campaignManualPauseKey(uid)); } catch {}
     }
     if (!keepActive) activeCampaignIdRef.current = null;
   }
 
   function resumePausedCampaign(source: "manual" | "automatic"): boolean {
+    if (source === "automatic" && uid && isCampaignManuallyPaused(uid)) return false;
     if (workerDrivenRef.current) {
       // Worker campaigns resume only on an explicit tap, on the server.
       const campaignId = persistentWorkspaceCampaignIdRef.current;
@@ -3119,6 +3125,7 @@ function removeCategory(kind: "duplicate" | "risky") {
       }
       void resumeWorkspaceCampaign({ data: { campaignId, target: "worker" } })
         .then(() => {
+          if (uid) { try { localStorage.removeItem(campaignManualPauseKey(uid)); } catch {} }
           setEngine("sending"); setScout(true);
           const pausedRun = findPausedCampaign(campaignRuns, activeCampaignIdRef.current);
           if (pausedRun) {
@@ -3255,6 +3262,7 @@ function removeCategory(kind: "duplicate" | "risky") {
 
     // Do not clear sendLockRef blindly: it may represent a Gmail request whose
     // outcome is still unresolved. Its completion path releases the lock.
+    if (uid) { try { localStorage.removeItem(campaignManualPauseKey(uid)); } catch {} }
     setOffline(false);
     setAutoResumePending(false);
     try {
@@ -3954,7 +3962,7 @@ function removeCategory(kind: "duplicate" | "risky") {
         .catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Could not pause the campaign on the server."));
     }
     setAutoResumePending(false);
-    if (uid) { try { localStorage.removeItem(campaignResumeKey(uid)); } catch {} }
+    if (uid) { try { localStorage.removeItem(campaignResumeKey(uid)); localStorage.setItem(campaignManualPauseKey(uid), "1"); } catch {} }
     setEngine("paused"); setScout(false); finishCampaignRun("paused", true);
     log("Campaign paused", "campaignPaused"); return true;
   }
