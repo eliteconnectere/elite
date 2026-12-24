@@ -217,7 +217,10 @@ const legacyWorkerCampaignKey = (accountId: string) => `dm-worker-campaign:${acc
 function readWorkerCampaignId(accountId: string) {
   try {
     const current = localStorage.getItem(workerCampaignKey(accountId));
-    if (current) return current;
+    if (current) {
+      localStorage.removeItem(legacyWorkerCampaignKey(accountId));
+      return current;
+    }
     const legacy = localStorage.getItem(legacyWorkerCampaignKey(accountId));
     if (legacy) {
       localStorage.setItem(workerCampaignKey(accountId), legacy);
