@@ -6549,6 +6549,11 @@ function removeCategory(kind: "duplicate" | "risky") {
                     <p className="truncate text-[11px] text-ink-soft">
                       {r.name} · {r.company}
                     </p>
+                    {r.website && (
+                      <p className="truncate text-[10px] text-brand">
+                        Website candidate: {r.website}
+                      </p>
+                    )}
                   </div>
                   <p className="max-w-[46%] shrink-0 truncate text-[11px] text-ink-soft">
                     {r.reason}
@@ -7251,8 +7256,8 @@ function removeCategory(kind: "duplicate" | "risky") {
                   disabled={quarantineVault.length === 0}
                   onClick={() => {
                     const rows = [
-                      ["email", "name", "company", "status", "reason"],
-                      ...quarantineVault.map((r) => [r.email, r.name, r.company, r.status, r.reason]),
+                      ["email", "name", "company", "website", "status", "reason"],
+                      ...quarantineVault.map((r) => [r.email, r.name, r.company, r.website ?? "", r.status, r.reason]),
                     ];
                     const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
                     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
