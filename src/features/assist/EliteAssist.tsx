@@ -146,7 +146,7 @@ export function EliteAssist({
   onReadActiveWorkspace?: (areas: string[]) => Promise<Record<string, unknown>> | Record<string, unknown>;
   onApplyCampaignTemplate?: (slot: "A" | "B", subject: string, body: string) => void;
   onUpdateWorkspaceSetting?: (settingKey: string, settingValue: string) => boolean | Promise<boolean>;
-  onRunWorkspaceUtility?: (action: "export_campaign_csv" | "clear_cache" | "clear_notifications" | "send_risky_to_standard" | "reset_workspace_draft") => boolean;
+  onRunWorkspaceUtility?: (action: "export_campaign_csv" | "clear_cache" | "clear_notifications" | "send_risky_to_standard" | "reset_workspace_draft" | "remove_first_validated", count?: number) => boolean;
   onCreatePlannerItem?: (kind: "Note" | "Plan" | "Template", title: string, body: string) => boolean;
   onManageSmartFill?: (action: "save_current_recipients" | "load_saved_list" | "export_saved_list" | "delete_saved_list", name: string) => boolean;
   resumeConversationId?: string | null;
@@ -1511,10 +1511,11 @@ export function EliteAssist({
                 break;
               }
               case "REX_UTILITY_NOW": {
-                const allowedUtilities = ["export_campaign_csv","clear_cache","clear_notifications","send_risky_to_standard","reset_workspace_draft"] as const;
+                const allowedUtilities = ["export_campaign_csv","clear_cache","clear_notifications","send_risky_to_standard","reset_workspace_draft","remove_first_validated"] as const;
                 const utility = typeof payload["action"] === "string" && allowedUtilities.includes(payload["action"] as typeof allowedUtilities[number]) ? payload["action"] as typeof allowedUtilities[number] : null;
-                if (!utility || !onRunWorkspaceUtility || !onRunWorkspaceUtility(utility)) throw new Error("That workspace utility could not be completed in the current state.");
-                const utilityReply = utility === "export_campaign_csv" ? "Exported the campaign CSV." : utility === "clear_cache" ? "Temporary cache cleared." : utility === "clear_notifications" ? "Notifications cleared." : utility === "send_risky_to_standard" ? "Risky recipients were routed to Standard Mode." : "Workspace draft reset."; 
+                const count = Number(payload["count"]);
+                if (!utility || !onRunWorkspaceUtility || (utility === "remove_first_validated" && (!Number.isInteger(count) || count < 1 || count > 20000)) || !onRunWorkspaceUtility(utility, utility === "remove_first_validated" ? count : undefined)) throw new Error("That workspace utility could not be completed in the current state.");
+                const utilityReply = utility === "export_campaign_csv" ? "Exported the campaign CSV." : utility === "clear_cache" ? "Temporary cache cleared." : utility === "clear_notifications" ? "Notifications cleared." : utility === "send_risky_to_standard" ? "Risky recipients were routed to Standard Mode." : utility === "remove_first_validated" ? `Removed the first ${count.toLocaleString()} contacts from the validated list. The remaining list has been updated.` : "Workspace draft reset."; 
                 setMsgs(current => [...current, { role: "assistant", content: utilityReply }]);
                 await persistMessage("assistant", utilityReply);
                 break;
