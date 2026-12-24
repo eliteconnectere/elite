@@ -19,7 +19,7 @@ async function isPlanOwner(userId: string, email?: string) {
   const ent = await entitlementsFor(row, email);
   const ownPaidPlan =
     Boolean(row.subscribed_until && new Date(row.subscribed_until).getTime() > Date.now()) &&
-    ["premium", "promaxx", "plan3", "company"].includes(String(row.plan));
+    ["starter", "standard", "premium", "promaxx"].includes(String(ent.plan));
   const companyMember = ent.company || ent.companyAdmin === true;
 
   // Every active Company Team Seat receives the full Company tier, including
