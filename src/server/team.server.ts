@@ -223,12 +223,12 @@ export async function acceptInvite(memberUserId: string, memberEmail: string, in
 
   const { ensureBilling, entitlementsFor } = await import("@/server/billing.server");
   const { data: ownerUser } = await db.auth.admin.getUserById(seat.owner_user_id);
-  const ownerEnt = await entitlementsFor(
-    await ensureBilling(seat.owner_user_id),
-    ownerUser.user?.email,
-  );
-  const ownerHasEligiblePlan =
-    ownerEnt.plan === "premium" || ownerEnt.plan === "promaxx" || ownerEnt.plan === "company";
+  const ownerBilling = await ensureBilling(seat.owner_user_id);
+  const ownerEnt = await entitlementsFor(ownerBilling, ownerUser.user?.email);
+  const ownerHasActivePaidPlan =
+    Boolean(ownerBilling.subscribed_until && new Date(ownerBilling.subscribed_until).getTime() > Date.now()) &&
+    ["starter", "standard", "premium", "promaxx"].includes(String(ownerEnt.plan));
+  const ownerHasEligiblePlan = ownerEnt.plan === "company" || ownerHasActivePaidPlan;
   if (!ownerHasEligiblePlan) {
     return { ok: false as const, error: "The subscription owner does not currently have an active eligible plan. Hotspot access remains pending." };
   }
