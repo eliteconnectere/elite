@@ -207,6 +207,7 @@ export function EliteAssist({
               if (message.content.includes("[[REX_SETTING_UPDATE_APPROVAL:")) return { role: message.role, content: message.content.replace(/\[\[REX_SETTING_UPDATE_APPROVAL:[^\]]+\]\]/g, "[[REX_SETTING_UPDATE_EXPIRED]]") };
               if (message.content.includes("[[REX_PLANNER_CREATE_APPROVAL:")) return { role: message.role, content: message.content.replace(/\[\[REX_PLANNER_CREATE_APPROVAL:[^\]]+\]\]/g, "[[REX_PLANNER_CREATE_EXPIRED]]") };
               if (message.content.includes("[[REX_SMART_FILL_APPROVAL:")) return { role: message.role, content: message.content.replace(/\[\[REX_SMART_FILL_APPROVAL:[^\]]+\]\]/g, "[[REX_SMART_FILL_EXPIRED]]") };
+              if (message.content.includes("[[REX_UTILITY_APPROVAL:")) return { role: message.role, content: message.content.replace(/\[\[REX_UTILITY_APPROVAL:[^\]]+\]\]/g, "[[REX_UTILITY_EXPIRED]]") };
               if (message.content.includes("[[REX_MEMORY_DELETE_APPROVAL:")) return { role: message.role, content: message.content.replace(/\[\[REX_MEMORY_DELETE_APPROVAL:[^\]]+\]\]/g, "[[REX_MEMORY_DELETE_EXPIRED]]") };
               if (message.content.includes("[[REX_MEMORY_SAVE_APPROVAL:")) return { role: message.role, content: message.content.replace(/\[\[REX_MEMORY_SAVE_APPROVAL:[^\]]+\]\]/g, "[[REX_MEMORY_SAVE_EXPIRED]]") };
               if (message.content.includes("[[REX_LOGOUT_APPROVAL]]")) return { role: message.role, content: message.content.replace("[[REX_LOGOUT_APPROVAL]]", "[[REX_LOGOUT_EXPIRED]]") };
@@ -644,6 +645,37 @@ export function EliteAssist({
     } finally {
       setBusy(false);
     }
+  }
+
+  function approveWorkspaceUtility(payload: { action: "remove_first_validated"; count: number }) {
+    if (!onRunWorkspaceUtility || !Number.isInteger(payload.count) || payload.count < 1 || payload.count > 20000) {
+      toast.error("This removal approval is invalid or no longer connected. No contacts were changed.");
+      return;
+    }
+    const marker = "[[REX_UTILITY_APPROVAL:" + encodeURIComponent(JSON.stringify(payload)) + "]]";
+    if (!msgs.some(message => message.role === "assistant" && message.content.includes(marker))) {
+      toast.error("This approval is no longer current. Ask Rex to prepare the removal again.");
+      return;
+    }
+    if (!onRunWorkspaceUtility(payload.action, payload.count)) {
+      toast.error("The recipient list could not be changed in its current state. No contacts were removed.");
+      setMsgs(current => current.map(message => message.role === "assistant" && message.content.includes(marker)
+        ? { ...message, content: message.content.replace(marker, "[[REX_UTILITY_FAILED]]") }
+        : message));
+      return;
+    }
+    setMsgs(current => current.map(message => message.role === "assistant" && message.content.includes(marker)
+      ? { ...message, content: message.content.replace(marker, "[[REX_UTILITY_DONE]]") }
+      : message).concat([{ role: "assistant", content: "The approved recipient-list removal was completed. Check the Recipients workspace for the updated count." }]));
+    void persistMessage("assistant", "The approved recipient-list removal was completed. Check the Recipients workspace for the updated count.");
+    toast.success("Approved recipient-list removal completed.");
+  }
+
+  function cancelWorkspaceUtility(payload: { action: "remove_first_validated"; count: number }) {
+    const marker = "[[REX_UTILITY_APPROVAL:" + encodeURIComponent(JSON.stringify(payload)) + "]]";
+    setMsgs(current => current.map(message => message.role === "assistant" && message.content.includes(marker)
+      ? { ...message, content: message.content.replace(marker, "[[REX_UTILITY_CANCELLED]]") }
+      : message));
   }
 
   async function approveSmartFillAction(payload: { action: "save_current_recipients" | "load_saved_list" | "export_saved_list" | "delete_saved_list"; name: string }, automatic = false) {
@@ -1514,8 +1546,18 @@ export function EliteAssist({
                 const allowedUtilities = ["export_campaign_csv","clear_cache","clear_notifications","send_risky_to_standard","reset_workspace_draft","remove_first_validated"] as const;
                 const utility = typeof payload["action"] === "string" && allowedUtilities.includes(payload["action"] as typeof allowedUtilities[number]) ? payload["action"] as typeof allowedUtilities[number] : null;
                 const count = Number(payload["count"]);
-                if (!utility || !onRunWorkspaceUtility || (utility === "remove_first_validated" && (!Number.isInteger(count) || count < 1 || count > 20000)) || !onRunWorkspaceUtility(utility, utility === "remove_first_validated" ? count : undefined)) throw new Error("That workspace utility could not be completed in the current state.");
-                const utilityReply = utility === "export_campaign_csv" ? "Exported the campaign CSV." : utility === "clear_cache" ? "Temporary cache cleared." : utility === "clear_notifications" ? "Notifications cleared." : utility === "send_risky_to_standard" ? "Risky recipients were routed to Standard Mode." : utility === "remove_first_validated" ? `Removed the first ${count.toLocaleString()} contacts from the validated list. The remaining list has been updated.` : "Workspace draft reset."; 
+                if (!utility || !onRunWorkspaceUtility || (utility === "remove_first_validated" && (!Number.isInteger(count) || count < 1 || count > 20000))) {
+                  throw new Error("That workspace utility request is incomplete or unavailable. Nothing was changed.");
+                }
+                if (utility === "remove_first_validated") {
+                  const approvalPayload = encodeURIComponent(JSON.stringify({ action: utility, count }));
+                  const approvalMessage = "Please review this workspace change. **" + count.toLocaleString() + " contacts** will be removed from the beginning of the active validated recipient list, in its current order. Contacts already sent and not yet sent are both included. Original contact records and delivery history will be preserved in Recipient Quarantine. Nothing changes unless you tap **Approve & Execute**.\n\n[[REX_UTILITY_APPROVAL:" + approvalPayload + "]]";
+                  setMsgs(current => [...current, { role: "assistant", content: approvalMessage }]);
+                  await persistMessage("assistant", approvalMessage);
+                  break;
+                }
+                if (!onRunWorkspaceUtility(utility)) throw new Error("That workspace utility could not be completed in the current state. Nothing was changed.");
+                const utilityReply = utility === "export_campaign_csv" ? "Exported the campaign CSV." : utility === "clear_cache" ? "Temporary cache cleared." : utility === "clear_notifications" ? "Notifications cleared." : utility === "send_risky_to_standard" ? "Risky recipients were routed to Standard Mode." : "Workspace draft reset.";
                 setMsgs(current => [...current, { role: "assistant", content: utilityReply }]);
                 await persistMessage("assistant", utilityReply);
                 break;
@@ -2057,6 +2099,8 @@ export function EliteAssist({
               onApproveMemoryDelete={(memoryId) => void approveMemoryDelete(memoryId)}
               onApproveMemorySave={(payload) => void approveMemorySave(payload)}
               onApproveHotspotInvite={(payload) => void approveHotspotInvite(payload)}
+              onApproveWorkspaceUtility={(payload) => approveWorkspaceUtility(payload)}
+              onCancelWorkspaceUtility={(payload) => cancelWorkspaceUtility(payload)}
               onApproveRecipientValidation={() => void approveRecipientValidation()}
               onApproveRecipientImport={() => void approveRecipientImport()}
               onCancelRecipientImport={cancelRecipientImport}
@@ -2187,6 +2231,8 @@ function AssistantReply({
   onApproveMemoryDelete,
   onApproveMemorySave,
   onApproveHotspotInvite,
+  onApproveWorkspaceUtility,
+  onCancelWorkspaceUtility,
   onApproveRecipientValidation,
   onApproveRecipientImport,
   onCancelRecipientImport,
@@ -2213,6 +2259,8 @@ function AssistantReply({
   onApproveMemoryDelete: (memoryId: string) => void;
   onApproveMemorySave: (payload: { category: string; content: string }) => void;
   onApproveHotspotInvite: (payload: { email: string; maxGmailProfiles: number }) => void;
+  onApproveWorkspaceUtility: (payload: { action: "remove_first_validated"; count: number }) => void;
+  onCancelWorkspaceUtility: (payload: { action: "remove_first_validated"; count: number }) => void;
   onApproveRecipientValidation: () => void;
   onApproveRecipientImport: () => void;
   onCancelRecipientImport: () => void;
@@ -2220,7 +2268,7 @@ function AssistantReply({
   onCancelLogout: () => void;
 }) {
   // Legacy routine-action approval cards are suppressed. Send approvals and the existing Logout confirmation remain visible.
-  content = content.replace(/\[\[REX_(?!CHAT_APPROVAL|LOGOUT_APPROVAL)[A-Z0-9_]+(?:_APPROVAL)?(?::[^\]]*)?\]\]/gi, "");
+  content = content.replace(/\[\[REX_(?!CHAT_APPROVAL|LOGOUT_APPROVAL|UTILITY_APPROVAL)[A-Z0-9_]+(?:_APPROVAL)?(?::[^\]]*)?\]\]/gi, "");
   const m = content.match(/\[\[SHOW:([a-z0-9-]+)\]\]/i);
   const g = content.match(/\[\[GO:([a-z0-9-]+)\]\]/i);
   const destinationLabelMarker = content.match(/\[\[DESTINATION_LABEL:([^\]]+)\]\]/i);
@@ -2234,6 +2282,20 @@ function AssistantReply({
   const logoutCompleted = content.includes("[[REX_LOGOUT_DONE]]");
   const campaignApproval = content.match(/\[\[APPROVE_CAMPAIGN:([a-z0-9-]+):(.+):(send|schedule)\]\]/i);
   const campaignApproved = content.match(/\[\[CAMPAIGN_APPROVED:([a-z0-9-]+)(?::(send|schedule))?\]\]/i);
+  const utilityApproval = content.match(/\[\[REX_UTILITY_APPROVAL:([^\]]+)\]\]/i);
+  const utilityDone = content.includes("[[REX_UTILITY_DONE]]");
+  const utilityCancelled = content.includes("[[REX_UTILITY_CANCELLED]]");
+  const utilityFailed = content.includes("[[REX_UTILITY_FAILED]]");
+  const utilityExpired = content.includes("[[REX_UTILITY_EXPIRED]]");
+  let utilityPayload: { action: "remove_first_validated"; count: number } | null = null;
+  try {
+    if (utilityApproval?.[1]) {
+      const value = JSON.parse(decodeURIComponent(utilityApproval[1])) as { action?: unknown; count?: unknown };
+      if (value.action === "remove_first_validated" && Number.isInteger(value.count) && Number(value.count) > 0 && Number(value.count) <= 20000) {
+        utilityPayload = { action: "remove_first_validated", count: Number(value.count) };
+      }
+    }
+  } catch {}
   const chatApproval = content.match(/\[\[REX_CHAT_APPROVAL:([^\]]+)\]\]/i);
   const chatSent = content.includes("[[REX_CHAT_SENT]]");
   const chatReadApproval = content.match(/\[\[REX_CHAT_READ_APPROVAL:([^\]]+)\]\]/i);
@@ -2609,6 +2671,21 @@ function AssistantReply({
 
 
 {content.includes("[[REX_CHAT_EXPIRED]]") && <span role="status" className="mt-2 inline-flex rounded-full bg-soft px-3 py-1.5 text-[12px] font-semibold text-ink-soft">This message approval expired when Rex was reopened. Ask Rex to prepare it again.</span>}
+      {utilityPayload && !utilityDone && !utilityCancelled && !utilityFailed && !utilityExpired && (
+        <div className="mt-3 rounded-xl border border-destructive/40 bg-destructive/5 p-3">
+          <p className="text-[13px] font-bold text-ink">Confirm recipient removal</p>
+          <p className="mt-1 text-[12px] text-ink-soft">Remove the first <strong>{utilityPayload.count.toLocaleString()} contacts</strong> from the active validated list. This includes previously sent and unsent contacts. Original records and delivery history are preserved in Recipient Quarantine.</p>
+          <p className="mt-2 text-[12px] text-ink-soft">Nothing will change until you approve this action.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => onApproveWorkspaceUtility(utilityPayload!)} className="rounded-full bg-brand px-4 py-2 text-[12px] font-semibold text-primary-foreground">Approve &amp; Execute</button>
+            <button type="button" onClick={() => onCancelWorkspaceUtility(utilityPayload!)} className="rounded-full border border-line px-4 py-2 text-[12px] font-semibold text-ink">Cancel</button>
+          </div>
+        </div>
+      )}
+      {utilityDone && <span role="status" className="mt-2 inline-flex rounded-full bg-green-100 px-3 py-1.5 text-[12px] font-semibold text-green-800">✓ Approved operation completed</span>}
+      {utilityCancelled && <span role="status" className="mt-2 inline-flex rounded-full bg-soft px-3 py-1.5 text-[12px] font-semibold text-ink-soft">Operation cancelled. No contacts were changed.</span>}
+      {utilityFailed && <span role="status" className="mt-2 inline-flex rounded-full bg-soft px-3 py-1.5 text-[12px] font-semibold text-ink-soft">The recipient list could not be changed. No contacts were removed.</span>}
+      {utilityExpired && <span role="status" className="mt-2 inline-flex rounded-full bg-soft px-3 py-1.5 text-[12px] font-semibold text-ink-soft">This approval expired when Rex was reopened. Ask Rex to prepare it again.</span>}
       {logoutApproval && !logoutCancelled && !logoutCompleted && (
         <div className="mt-3 rounded-xl border border-line bg-card p-3">
           <p className="text-[13px] font-semibold text-ink">Sign out of Elite Connectere?</p>
