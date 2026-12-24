@@ -212,7 +212,20 @@ function hasCampaignResumeMarker(accountId: string) {
   catch { return false; }
 }
 /** Campaign currently delivered by the Railway Background Worker for this account. */
-const workerCampaignKey = (accountId: string) => `dm-worker-campaign:${accountId}`;
+const workerCampaignKey = (accountId: string) => `elite-connectere-worker-campaign:${accountId}`;
+const legacyWorkerCampaignKey = (accountId: string) => `dm-worker-campaign:${accountId}`;
+function readWorkerCampaignId(accountId: string) {
+  try {
+    const current = localStorage.getItem(workerCampaignKey(accountId));
+    if (current) return current;
+    const legacy = localStorage.getItem(legacyWorkerCampaignKey(accountId));
+    if (legacy) {
+      localStorage.setItem(workerCampaignKey(accountId), legacy);
+      localStorage.removeItem(legacyWorkerCampaignKey(accountId));
+    }
+    return legacy;
+  } catch { return null; }
+}
 const twoWayRotationPreferenceKey = (accountId: string) => `ec-engine-two-way-rotation:${accountId}`;
 
 /* ---------- small shared pieces ---------- */
@@ -3532,8 +3545,7 @@ function removeCategory(kind: "duplicate" | "risky") {
   // Rehydrate a worker-driven campaign after reload so this tab only monitors it.
   useEffect(() => {
     if (!ready || !signedIn || !uid) return;
-    let saved: string | null = null;
-    try { saved = localStorage.getItem(workerCampaignKey(uid)); } catch {}
+    const saved = readWorkerCampaignId(uid);
     if (saved && saved === persistentWorkspaceCampaignIdRef.current) {
       setWorkerDriven(true);
       workerDrivenRef.current = true;
