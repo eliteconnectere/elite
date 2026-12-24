@@ -634,6 +634,8 @@ function Workspace() {
   const activeCampaignIdRef = useRef<string | null>(null);
   const persistentWorkspaceCampaignIdRef = useRef<string | null>(null);
   const persistentWorkspaceCampaignInstanceKeyRef = useRef<string | null>(null);
+  const resumeReconciliationInProgressRef = useRef(false);
+  const resumeReconciledCampaignIdRef = useRef<string | null>(null);
   const sentRecipientEmailsRef = useRef<Set<string>>(new Set());
   const [genTab, setGenTab] = useState<"all" | "sent" | "pending">("all");
 
@@ -2450,7 +2452,7 @@ function removeCategory(kind: "duplicate" | "risky") {
   }
 
   function openMail(g: Generated) {
-    if (g.sent || g.handedOff) return;
+    if (g.sent || g.handedOff || g.blocked) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       toast.error("You're offline — reconnect to send.");
       return;
@@ -2816,7 +2818,7 @@ function removeCategory(kind: "duplicate" | "risky") {
         return;
       }
       const pendingRows = generatedRef.current.filter((row) =>
-        !row.sent && !row.handedOff && row.id >= from && row.id <= to &&
+        !row.sent && !row.handedOff && !row.blocked && row.id >= from && row.id <= to &&
         !recipients.some((recipient) => recipient.email.trim().toLowerCase() === row.email.trim().toLowerCase() && (recipient.status === "risky" || recipient.status === "duplicate"))
       );
       if (!pendingRows.length) {
@@ -3115,6 +3117,43 @@ function removeCategory(kind: "duplicate" | "risky") {
     if ((mode === "elite" || mode === "group") && !canSendElite) {
       if (source === "manual") toast.error("No connected Gmail profile is available. Reconnect a profile before resuming.");
       return false;
+    }
+
+    // Reconcile the server's canonical delivery ledger before resuming. The
+    // phone may have powered off before the local 300ms snapshot was saved.
+    // Never infer progress from local counters when the cloud ledger is available.
+    const campaignId = persistentWorkspaceCampaignIdRef.current;
+    if ((mode === "elite" || mode === "group") && campaignId && resumeReconciledCampaignIdRef.current !== campaignId) {
+      if (resumeReconciliationInProgressRef.current) return false;
+      resumeReconciliationInProgressRef.current = true;
+      void getWorkspaceCampaignState({ data: { campaignId } }).then((state) => {
+        const statuses = new Map(state.recipients.map((row) => [row.email.trim().toLowerCase(), row.status]));
+        const reconciled = generatedRef.current.map((row) => {
+          const status = statuses.get(row.email.trim().toLowerCase());
+          if (!status) return row;
+          return {
+            ...row,
+            sent: status === "sent" ? true : row.sent,
+            blocked: status !== "pending" && status !== "sent" ? true : false,
+          };
+        });
+        generatedRef.current = reconciled;
+        setGenerated(reconciled);
+        setWorkerCounts({ campaignId, total: state.total, sent: state.sent, pending: state.pending, sending: state.sending, uncertain: state.uncertain, status: String(state.campaign.status), lastError: state.campaign.last_error ?? null, senderEmail: null });
+        resumeReconciledCampaignIdRef.current = campaignId;
+        resumeReconciliationInProgressRef.current = false;
+        if (state.sending > 0 || state.uncertain > 0) {
+          setEngine("paused"); setScout(false);
+          toast.warning("Campaign progress was recovered, but one or more deliveries have an unresolved Gmail outcome. They are protected from duplicate sending; review them before continuing.");
+          return;
+        }
+        // Run the normal resume path only after the canonical state is in memory.
+        resumePausedCampaign(source);
+      }).catch((error: unknown) => {
+        resumeReconciliationInProgressRef.current = false;
+        toast.error(error instanceof Error ? `Could not verify campaign progress: ${error.message}` : "Could not verify campaign progress. Sending remains paused.");
+      });
+      return true;
     }
 
     // Recover from the durable recipient queue even if the local run-history
@@ -3905,7 +3944,7 @@ function removeCategory(kind: "duplicate" | "risky") {
   }
 
   const shownGenerated = generated.filter((g) =>
-    genTab === "sent" ? g.sent : genTab === "pending" ? !g.sent && !g.handedOff : !g.sent,
+    genTab === "sent" ? g.sent : genTab === "pending" ? !g.sent && !g.handedOff && !g.blocked : !g.sent,
   );
   const tabList = recipients.filter((r) => r.status === tab);
   const current = profiles.find((p) => p.id === activeProfileId) ?? profiles[0] ?? null;
@@ -6536,7 +6575,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                       onClick={() => {
                         const riskyEmails = new Set(recipients.filter((r) => r.status === "risky").map((r) => r.email.trim().toLowerCase()));
                         const next = generatedRef.current.find((g) =>
-                          !g.sent && !g.handedOff && g.id >= from && g.id <= to && !riskyEmails.has(g.email.trim().toLowerCase()));
+                          !g.sent && !g.handedOff && !g.blocked && g.id >= from && g.id <= to && !riskyEmails.has(g.email.trim().toLowerCase()));
                         switchMode("standard");
                         if (next) openMail(next);
                         else toast.info("No pending recipient is available in the selected range.");
@@ -7551,7 +7590,7 @@ setDelay(3);
             active={engine === "sending"}
             remaining={Math.max(
               0,
-              generated.filter((g) => !g.sent && !g.handedOff && g.id >= from && g.id <= to).length,
+              generated.filter((g) => !g.sent && !g.handedOff && !g.blocked && g.id >= from && g.id <= to).length,
             )}
             delaySeconds={delay}
             nextInSeconds={nextInSec}
