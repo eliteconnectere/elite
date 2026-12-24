@@ -4036,6 +4036,28 @@ function removeCategory(kind: "duplicate" | "risky") {
   const riskyPress = useLongPress(() => {
     if (counts.risky > 0) setConfirming({ kind: "risky", count: counts.risky });
   }, 2000);
+  const editListPress = useLongPress(() => {
+    if (recipients.length === 0) return;
+    const answer = window.prompt(`How many email addresses should be removed from the beginning of the current recipient list? (1–${recipients.length})`);
+    if (answer === null) return;
+    const count = Number(answer.trim());
+    if (!Number.isSafeInteger(count) || count < 1 || count > recipients.length) {
+      toast.error(`Enter a whole number from 1 to ${recipients.length.toLocaleString()}.`);
+      return;
+    }
+    const removed = recipients.slice(0, count);
+    const keep = recipients.slice(count);
+    archiveToVault(removed);
+    const sent = new Set(generated.filter((g) => g.sent).map((g) => g.email.trim().toLowerCase()));
+    const nextGenerated = buildGenerated(keep).map((g) => ({ ...g, sent: sent.has(g.email.trim().toLowerCase()) }));
+    setRecipients(keep);
+    setRaw(keep.map((r) => r.email).join("\\n"));
+    setGenerated(nextGenerated);
+    generatedRef.current = nextGenerated;
+    setTo((currentTo) => Math.min(currentTo, Math.max(keep.length, 1)));
+    setTab("valid");
+    toast.success(`Removed ${count.toLocaleString()} email address(es) from the active recipient list. They were saved in Vault.`);
+  }, 2500);
 
 
   useEffect(() => {
@@ -6234,8 +6256,18 @@ function removeCategory(kind: "duplicate" | "risky") {
           {validated && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button
-                onClick={() => setEditing((e) => !e)}
-                className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[12px] font-semibold text-ink"
+                type="button"
+                onPointerDown={editListPress.onPointerDown}
+                onPointerUp={editListPress.onPointerUp}
+                onPointerLeave={editListPress.onPointerLeave}
+                onPointerCancel={editListPress.onPointerCancel}
+                onContextMenu={editListPress.onContextMenu}
+                onClick={() => {
+                  if (editListPress.consumed()) return;
+                  setEditing((e) => !e);
+                }}
+                className="flex select-none items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[12px] font-semibold text-ink"
+                title="Tap to edit the list. Press and hold for 2.5 seconds to remove a number of addresses."
               >
                 <Pencil className="size-3.5" /> Edit list
               </button>
