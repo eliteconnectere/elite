@@ -71,7 +71,7 @@ function decodeEntities(value: string): string {
     .replace(/&#x([0-9a-f]+);/gi, (_m, n: string) => String.fromCodePoint(Math.min(0x10ffff, parseInt(n, 16))));
 }
 
-function extractInsights(html: string, website: string): WebsiteInsights {
+function extractInsights(html: string): WebsiteInsights {
   const title = decodeEntities(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   const meta = (name: string) => {
     const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
@@ -148,7 +148,7 @@ async function inspectOne(input: RecipientWebsiteInput) {
       let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
       const html = new TextDecoder().decode(bytes);
-      return { email, website: url.origin, insights: extractInsights(html, url.origin) };
+      return { email, website: url.origin, insights: extractInsights(html) };
     }
     throw new Error("The website could not be inspected.");
   } catch (error) {
