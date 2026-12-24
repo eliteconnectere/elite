@@ -2245,6 +2245,15 @@ function Workspace() {
 
   /** Reset Workspace — clears the working campaign, keeps saved app data. */
   function resetWorkspace() {
+    // Reset is a deliberate workspace action: stop the same persisted campaign
+    // before dropping its local pointer, so a worker cannot keep sending unseen.
+    const campaignToCancel = persistentWorkspaceCampaignIdRef.current;
+    if (campaignToCancel) {
+      void cancelWorkspaceCampaign({ data: { campaignId: campaignToCancel } })
+        .catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Could not stop the saved campaign before reset."));
+    }
+    setWorkerDriven(false);
+    workerDrivenRef.current = false;
     finishCampaignRun("stopped");
     setRecipients([]);
     setRaw("");
@@ -4389,6 +4398,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                         dataAttr="data-ec-reset-workspace"
                         danger
                         onClick={() => {
+                          if (!window.confirm("Reset this workspace? The current campaign will be stopped and unsent recipients will remain saved in campaign history.")) return;
                           resetWorkspace();
                           setPanel("none");
                           setNotes(["Workspace reset"]);
@@ -6191,7 +6201,7 @@ function removeCategory(kind: "duplicate" | "risky") {
               </button>
               <button
                 onClick={() => {
-                  if ((engine === "sending" || engine === "paused") && !window.confirm("A campaign is active. Clear recipients and stop this run?")) return;
+                  if (!window.confirm("Clear this workspace list and stop its current campaign? Sent delivery history will remain saved.")) return;
                   resetWorkspace();
                 }}
                 className="flex items-center gap-1.5 rounded-full bg-brand-soft px-3.5 py-1.5 text-[12.5px] font-semibold text-brand"
