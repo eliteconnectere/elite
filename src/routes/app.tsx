@@ -1646,7 +1646,7 @@ function Workspace() {
           lastError: state.campaign.last_error ?? null,
           senderEmail: null,
         });
-        if (state.campaign.status === "ready" && !isCampaignManuallyPaused(uid) && autoResumePreferenceReady && autoResumeEnabled
+        if (state.campaign.status === "ready" && !isCampaignManuallyPaused(uid) && hasCampaignResumeMarker(uid) && autoResumePreferenceReady && autoResumeEnabled
           && !(eraseRequest && new Date(eraseRequest.expires_at).getTime() <= Date.now())) {
           persistentWorkspaceCampaignIdRef.current = trackedCampaignId;
           activeCampaignIdRef.current = trackedCampaignId;
