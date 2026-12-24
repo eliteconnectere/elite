@@ -6638,7 +6638,7 @@ function removeCategory(kind: "duplicate" | "risky") {
             This is the first eligible recipient's message, with the current template and personalization applied. Review it before approving campaign execution.
           </p>
           {valid.length > 0 ? (() => {
-            const preview = buildGenerated(valid)[0];
+            const preview = buildGenerated(valid)[0]!;
             return (
               <div className="overflow-hidden rounded-xl border border-line bg-white">
                 <div className="space-y-2 border-b border-line bg-soft p-3 text-[12px]">
