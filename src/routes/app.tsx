@@ -173,7 +173,7 @@ import { ExpiryReminder } from "@/features/billing/ExpiryReminder";
 import { PromoChip } from "@/features/billing/PromoChip";
 import { CampaignTimerChip } from "@/features/campaign/CampaignTimerChip";
 import { ErrorGuideHost, showErrorGuide } from "@/features/workspace/ErrorGuide";
-type AppMenuView = "root" | "log" | "planner" | "settings" | "scope" | "history" | "notifications" | "campaignProtection" | "backgroundWorker" | "tools" | "appearance" | "subscription" | "accountDetails";
+type AppMenuView = "root" | "log" | "planner" | "settings" | "scope" | "history" | "notifications" | "campaignProtection" | "backgroundWorker" | "tools" | "shortcuts" | "appearance" | "subscription" | "accountDetails";
 
 
 export const Route = createFileRoute("/app")({
@@ -4699,6 +4699,12 @@ function removeCategory(kind: "duplicate" | "risky") {
                         onClick={() => setMenuView("tools")}
                       />
                       <MenuRow
+                        icon={Sparkles}
+                        label="Hidden Features & Shortcuts"
+                        sub="Discover gestures and quick actions already available in the workspace"
+                        onClick={() => setMenuView("shortcuts")}
+                      />
+                      <MenuRow
                         icon={PanelsTopLeft}
                         label="Appearance Studio"
                         sub={canCustomize ? "Colours, type, shape and density" : "Elite Connectere ProMaxx"}
@@ -4752,6 +4758,63 @@ function removeCategory(kind: "duplicate" | "risky") {
                         sub="Login email, password security and account removal"
                         onClick={() => { setAccountInitialPage("overview"); setMenuView("accountDetails"); }}
                       />
+                    </div>
+                  </div>
+                )}
+
+                {menuView === "shortcuts" && (
+                  <div className="animate-fade-in">
+                    <button
+                      onClick={() => setMenuView("settings")}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5"
+                    >
+                      <ChevronLeft className="size-3.5 text-brand" />
+                      <FeatureAvatar label="Hidden Features & Shortcuts" size={30} />
+                      <span className="label-caps">Hidden Features & Shortcuts</span>
+                    </button>
+                    <div className="space-y-3 border-t border-line p-3">
+                      <p className="text-[11.5px] leading-relaxed text-ink-soft">
+                        These are actions performed inside the workspace using a gesture. Open the named workspace area and perform the gesture there; this page explains the shortcut and does not run it for you.
+                      </p>
+                      <section className="rounded-xl border border-line p-3">
+                        <p className="text-[12.5px] font-semibold text-ink">Recipient list — remove recipients</p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Where: Workspace → Recipients → Edit list.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Gesture: Press and hold Edit list for about 2.5 seconds.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          What happens: Enter a number to remove from the current validated recipient list. This can include sent or unsent recipients. Removed addresses are saved to Vault; the remaining recipient classifications are preserved.
+                        </p>
+                      </section>
+                      <section className="rounded-xl border border-line p-3">
+                        <p className="text-[12.5px] font-semibold text-ink">Duplicate recipients — review and remove</p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Where: Workspace → Recipients → Duplicate.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Gesture: Press and hold Duplicate for 2 seconds.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          What happens: Opens the confirmation step for removing duplicate entries.
+                        </p>
+                      </section>
+                      <section className="rounded-xl border border-line p-3">
+                        <p className="text-[12.5px] font-semibold text-ink">Risky recipients — review and remove</p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Where: Workspace → Recipients → Risky.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Gesture: Press and hold Risky for 2 seconds.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          What happens: Opens the confirmation step for removing risky entries.
+                        </p>
+                      </section>
+                      <p className="text-[10.5px] leading-relaxed text-ink-soft">
+                        Only shortcuts verified in the app are listed here. New hidden gestures should be added to this directory when they are implemented.
+                      </p>
                     </div>
                   </div>
                 )}
