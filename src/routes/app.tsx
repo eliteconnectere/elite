@@ -4038,7 +4038,11 @@ function removeCategory(kind: "duplicate" | "risky") {
   }, 2000);
   const editListPress = useLongPress(() => {
     if (recipients.length === 0) return;
-    const answer = window.prompt(`How many email addresses should be removed from the beginning of the current recipient list? (1–${recipients.length})`);
+    const suggestedCount = entitlements?.sent24h ?? 0;
+    const answer = window.prompt(
+      `24HR sending activity: ${suggestedCount.toLocaleString()} emails. How many email addresses should be removed from the beginning of the current recipient list? (1–${recipients.length})`,
+      String(suggestedCount),
+    );
     if (answer === null) return;
     const count = Number(answer.trim());
     if (!Number.isSafeInteger(count) || count < 1 || count > recipients.length) {
