@@ -95,6 +95,7 @@ import {
   BellRing,
   FileDown,
   Brush,
+  MousePointerClick,
 } from "lucide-react";
 import {
   fill,
@@ -308,7 +309,7 @@ function MenuRow({
       {...(dataAttr ? { [dataAttr]: dataAttrValue ?? "" } : {})}
       className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors active:bg-soft"
     >
-      {label === "Rex Studio" ? <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-white/70 bg-gradient-to-br from-white to-sky-100 shadow-[0_3px_9px_rgba(15,23,42,0.16)]"><RexAvatar size="tiny" /></span> : <FeatureAvatar label={label} size={40} />}
+      {label === "Rex Studio" ? <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-white/70 bg-gradient-to-br from-white to-sky-100 shadow-[0_3px_9px_rgba(15,23,42,0.16)]"><RexAvatar size="tiny" /></span> : label === "App Tips & Shortcuts" ? <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-brand/20 bg-brand-soft text-brand"><MousePointerClick className="size-5" /></span> : <FeatureAvatar label={label} size={40} />}
       <span className="min-w-0">
         <span className={`block text-[13px] font-semibold ${danger ? "text-brand" : "text-ink"}`}>
           {label}
@@ -4700,8 +4701,8 @@ function removeCategory(kind: "duplicate" | "risky") {
                       />
                       <MenuRow
                         icon={Sparkles}
-                        label="Hidden Features & Shortcuts"
-                        sub="Discover gestures and quick actions already available in the workspace"
+                        label="App Tips & Shortcuts"
+                        sub="Learn how to use gestures, quick actions and useful app features"
                         onClick={() => setMenuView("shortcuts")}
                       />
                       <MenuRow
@@ -4769,12 +4770,12 @@ function removeCategory(kind: "duplicate" | "risky") {
                       className="flex w-full items-center gap-2 px-3.5 py-2.5"
                     >
                       <ChevronLeft className="size-3.5 text-brand" />
-                      <FeatureAvatar label="Hidden Features & Shortcuts" size={30} />
-                      <span className="label-caps">Hidden Features & Shortcuts</span>
+                      <span className="grid size-[30px] shrink-0 place-items-center rounded-lg border border-brand/20 bg-brand-soft text-brand"><MousePointerClick className="size-4" /></span>
+                      <span className="label-caps">App Tips & Shortcuts</span>
                     </button>
                     <div className="space-y-3 border-t border-line p-3">
                       <p className="text-[11.5px] leading-relaxed text-ink-soft">
-                        These are actions performed inside the workspace using a gesture. Open the named workspace area and perform the gesture there; this page explains the shortcut and does not run it for you.
+                        Learn how to use helpful app actions that may not be obvious. Each tip tells you where to go, which gesture or action to use, and what it does. These instructions explain the feature; they do not run it for you.
                       </p>
                       <section className="rounded-xl border border-line p-3">
                         <p className="text-[12.5px] font-semibold text-ink">Recipient list — remove recipients</p>
