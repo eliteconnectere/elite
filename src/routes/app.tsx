@@ -4074,16 +4074,19 @@ function removeCategory(kind: "duplicate" | "risky") {
       return true;
     });
     archiveToVault(removed);
-    const nextGenerated = buildGenerated(keep).map((g) => ({
-      ...g,
-      sent: sentKeys.has(g.email.trim().toLowerCase()),
-    }));
+    // Preserve the existing validated recipient ledger and generated campaign
+    // rows. Do not rebuild, revalidate, reopen the raw import, or renumber rows.
+    const keepKeys = new Set(keep.map((r) => r.email.trim().toLowerCase()));
+    const nextGenerated = generatedRef.current.filter((g) => keepKeys.has(g.email.trim().toLowerCase()));
     setRecipients(keep);
     setRaw(keep.map((r) => r.email).join("\n"));
     setGenerated(nextGenerated);
     generatedRef.current = nextGenerated;
-    setTo((currentTo) => Math.min(currentTo, Math.max(keep.length, 1)));
-    toast.success(`Removed ${removed.length.toLocaleString()} confirmed-sent address(es). Unsent, duplicate, and risky addresses were kept; removed addresses were saved in Vault.`);
+    setTo((currentTo) => Math.min(currentTo, Math.max(nextGenerated.length, 1)));
+    // Leave validated and editing unchanged: this cleans the current workspace,
+    // it does not create a new list or trigger validation again.
+    persistWorkspaceNow();
+    toast.success(`Removed ${removed.length.toLocaleString()} confirmed-sent address(es). Existing validation and remaining recipient classifications were preserved; removed addresses were saved in Vault.`);
   }, 2500);
 
 
