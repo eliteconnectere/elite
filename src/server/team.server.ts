@@ -345,7 +345,7 @@ export async function teamOwnerBillingForMember(memberUserId: string, memberEmai
     seat,
     ownerEnt,
     inherited: {
-      plan: planKey as "premium" | "promaxx",
+      plan: planKey as keyof typeof PLANS,
       profileLimit: Math.min(p.profiles, personalCap),
       allowance: p.allowance,
       customization: p.customization,
