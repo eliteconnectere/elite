@@ -1056,8 +1056,12 @@ do not invent it.
                 parameters: { type: "OBJECT", properties: {}, required: [] }
               }, {
                 name: "workspace_utility",
-                description: "Immediately run a safe workspace utility requested by the user: export_campaign_csv, clear_cache, clear_notifications, send_risky_to_standard, reset_workspace_draft, or remove_first_validated. For remove_first_validated, remove exactly the requested number of contacts from the beginning of the currently validated recipient list in its current order, regardless of prior send/execution status. The app will ask the owner to confirm the exact count before applying. This only changes the active validated list; it does not delete account records or delivery history.",
-                parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["export_campaign_csv","clear_cache","clear_notifications","send_risky_to_standard","reset_workspace_draft","remove_first_validated"] }, count: { type: "INTEGER", minimum: 1, maximum: 20000, description: "Exact number of contacts to remove from the beginning of the active validated list. Required for remove_first_validated." } }, required: ["action"] }
+                description: "Immediately run a safe workspace utility requested by the user: export_campaign_csv, clear_cache, clear_notifications, send_risky_to_standard, or reset_workspace_draft.",
+                parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["export_campaign_csv","clear_cache","clear_notifications","send_risky_to_standard","reset_workspace_draft"] } }, required: ["action"] }
+              }, {
+                name: "remove_first_validated",
+                description: "Remove exactly the requested number of contacts from the beginning of the currently validated recipient list in its current order, regardless of prior send/execution status. Call only after the owner has explicitly confirmed the exact removal. The app confirms the count before applying. This only changes the active validated list; it does not delete account records or delivery history.",
+                parameters: { type: "OBJECT", properties: { count: { type: "INTEGER", minimum: 1, maximum: 20000, description: "Exact number of contacts to remove from the beginning of the active validated recipient list." } }, required: ["count"] }
               }]
             }],
             toolConfig: { functionCallingConfig: { mode: "AUTO" } },
@@ -1224,9 +1228,12 @@ do not invent it.
           case "workspace_utility": {
             const action = String(args.action ?? "");
             if (["export_campaign_csv","clear_cache","clear_notifications","send_risky_to_standard","reset_workspace_draft"].includes(action)) collectedMarkers.push(marker("REX_UTILITY_NOW", { action }));
-            else if (action === "remove_first_validated") {
-              const count = Number(args.count);
-              if (Number.isInteger(count) && count > 0 && count <= 20000) collectedMarkers.push(marker("REX_UTILITY_NOW", { action, count }));
+            break;
+          }
+          case "remove_first_validated": {
+            const count = Number(args.count);
+            if (Number.isInteger(count) && count > 0 && count <= 20000) {
+              collectedMarkers.push(marker("REX_UTILITY_NOW", { action: "remove_first_validated", count }));
             }
             break;
           }
