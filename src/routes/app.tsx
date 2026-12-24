@@ -8151,10 +8151,8 @@ onExecuteCurrentCampaign={async () => {
                 toast.error("The campaign is still sending. Pause it first, then ask Rex to remove contacts. No contacts were changed.");
                 return false;
               }
-              const approved = window.confirm(
-                `Remove the first ${amount.toLocaleString()} contacts from the current validated list? This uses the current list order and includes contacts whether they were already executed or not. The remaining ${Math.max(0, recipients.length - amount).toLocaleString()} contacts will become the updated active list. Delivery history and original contact details will be preserved in Recipient Quarantine.`
-              );
-              if (!approved) return false;
+              // The Rex approval card is the explicit owner confirmation. This handler
+              // is reached only after the user taps its Approve & Execute button.
               const removed = recipients.slice(0, amount);
               const keep = recipients.slice(amount);
               archiveToVault(removed);
