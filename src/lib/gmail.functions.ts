@@ -35,7 +35,7 @@ export const prepareGmailConnect = createServerFn({ method: "POST" })
     // through an old/aliased Elite Connectere property that does not serve this
     // project's callback route.
     const sandboxHost = url.hostname === "localhost" ? request.headers.get("x-forwarded-host") : null;
-    const configuredPublicUrl = process.env['DMAILER_PUBLIC_URL']?.trim();
+    const configuredPublicUrl = process.env['VITE_SITE_URL']?.trim();
     const origin = sandboxHost
       ? `https://${sandboxHost}`
       : url.hostname === "localhost"
