@@ -8138,12 +8138,40 @@ onExecuteCurrentCampaign={async () => {
             updateSettings(patch);
             return true;
           }}
-          onRunWorkspaceUtility={(action) => {
+          onRunWorkspaceUtility={(action, count) => {
             if (action === "export_campaign_csv") { if (generated.length === 0) return false; exportCsv(); return true; }
             if (action === "clear_cache") { return false; }
             if (action === "clear_notifications") { setNotes([]); toast.success("Notifications cleared"); return true; }
             if (action === "send_risky_to_standard") { if (counts.risky === 0) return false; sendRiskyViaStandard(); return true; }
             if (action === "reset_workspace_draft") { if (engine === "sending") return false; resetWorkspace(); return true; }
+            if (action === "remove_first_validated") {
+              const amount = Number(count);
+              if (!validated || !Number.isInteger(amount) || amount < 1 || amount > recipients.length) return false;
+              if (engine === "sending" || engine === "paused") {
+                toast.error("Pause or stop the active campaign before changing its validated recipient list.");
+                return false;
+              }
+              const approved = window.confirm(
+                `Remove the first ${amount.toLocaleString()} contacts from the current validated list? This uses the current list order and includes contacts whether they were already executed or not. The remaining ${Math.max(0, recipients.length - amount).toLocaleString()} contacts will become the updated active list. Delivery history and original contact details will be preserved in Recipient Quarantine.`
+              );
+              if (!approved) return false;
+              const removed = recipients.slice(0, amount);
+              const keep = recipients.slice(amount);
+              archiveToVault(removed);
+              const sent = new Set(generated.filter((row) => row.sent).map((row) => row.email.trim().toLowerCase()));
+              const nextGenerated = buildGenerated(keep).map((row) => ({ ...row, sent: sent.has(row.email.trim().toLowerCase()) }));
+              const nextRaw = keep.map((row) => row.email).join("\n");
+              setRecipients(keep);
+              setRaw(nextRaw);
+              rexImportRawRef.current = nextRaw;
+              setValidated(keep.length > 0);
+              setGenerated(nextGenerated);
+              generatedRef.current = nextGenerated;
+              setFrom(1);
+              setTo(keep.length);
+              toast.success(`Removed ${amount.toLocaleString()} contacts. ${keep.length.toLocaleString()} remain in the updated validated list.`);
+              return true;
+            }
             return false;
           }}
           onManageSmartFill={(action, name) => {
