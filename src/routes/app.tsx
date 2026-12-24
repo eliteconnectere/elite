@@ -4038,44 +4038,27 @@ function removeCategory(kind: "duplicate" | "risky") {
   }, 2000);
   const editListPress = useLongPress(() => {
     if (recipients.length === 0) return;
-    // Use exact recipient-level delivery evidence, not the aggregate 24HR
-    // entitlement counter and never a blind slice of the raw list.
-    const sentKeys = new Set([
-      ...generated.filter((g) => g.sent).map((g) => g.email.trim().toLowerCase()),
-      ...sentRecipientEmails.map((email) => email.trim().toLowerCase()),
-    ]);
-    const sentInCurrentList = recipients.filter((r) => sentKeys.has(r.email.trim().toLowerCase()));
-    const suggestedCount = sentInCurrentList.length;
+    // 24HR activity is only a suggested starting count. Removal is independent
+    // of delivery status and always operates on the current validated list.
     const activityCount = entitlements?.sent24h ?? 0;
-    if (suggestedCount === 0) {
-      toast.info("No confirmed-sent addresses were found in this recipient list. Nothing was removed.");
-      return;
-    }
+    const suggestedCount = Math.min(activityCount, recipients.length);
     const answer = window.prompt(
-      `Confirmed sent in this list: ${suggestedCount.toLocaleString()} (24HR account activity: ${activityCount.toLocaleString()}). How many confirmed-sent addresses should be removed? Duplicate and risky addresses that have not been sent will be kept.`,
-      String(suggestedCount),
+      `Current validated list: ${recipients.length.toLocaleString()} recipients. 24HR activity suggests ${suggestedCount.toLocaleString()} to remove. Enter how many recipients to remove (sent or unsent).`,
+      String(Math.max(suggestedCount, 1)),
     );
     if (answer === null) return;
     const count = Number(answer.trim());
-    if (!Number.isSafeInteger(count) || count < 1 || count > suggestedCount) {
-      toast.error(`Enter a whole number from 1 to ${suggestedCount.toLocaleString()}.`);
+    if (!Number.isSafeInteger(count) || count < 1 || count > recipients.length) {
+      toast.error(`Enter a whole number from 1 to ${recipients.length.toLocaleString()}.`);
       return;
     }
-    // Remove the requested number of confirmed-sent rows in their current list
-    // order. All unsent valid, duplicate, and risky rows remain untouched.
-    let remainingToRemove = count;
-    const removed: Recipient[] = [];
-    const keep = recipients.filter((r) => {
-      if (remainingToRemove > 0 && sentKeys.has(r.email.trim().toLowerCase())) {
-        removed.push(r);
-        remainingToRemove -= 1;
-        return false;
-      }
-      return true;
-    });
+    // Remove the requested number from the current validated list in its
+    // existing order, regardless of sent status or recipient classification.
+    const removed = recipients.slice(0, count);
+    const keep = recipients.slice(count);
     archiveToVault(removed);
-    // Preserve the existing validated recipient ledger and generated campaign
-    // rows. Do not rebuild, revalidate, reopen the raw import, or renumber rows.
+    // Preserve existing validation and generated campaign records for every
+    // remaining address. Do not rebuild, revalidate, or reopen the raw import.
     const keepKeys = new Set(keep.map((r) => r.email.trim().toLowerCase()));
     const nextGenerated = generatedRef.current.filter((g) => keepKeys.has(g.email.trim().toLowerCase()));
     setRecipients(keep);
@@ -4083,10 +4066,9 @@ function removeCategory(kind: "duplicate" | "risky") {
     setGenerated(nextGenerated);
     generatedRef.current = nextGenerated;
     setTo((currentTo) => Math.min(currentTo, Math.max(nextGenerated.length, 1)));
-    // Leave validated and editing unchanged: this cleans the current workspace,
-    // it does not create a new list or trigger validation again.
+    // Leave validated and editing unchanged: this only cleans the current list.
     persistWorkspaceNow();
-    toast.success(`Removed ${removed.length.toLocaleString()} confirmed-sent address(es). Existing validation and remaining recipient classifications were preserved; removed addresses were saved in Vault.`);
+    toast.success(`Removed ${removed.length.toLocaleString()} recipient(s), whether sent or unsent. Remaining classifications were preserved; removed addresses were saved in Vault.`);
   }, 2500);
 
 
