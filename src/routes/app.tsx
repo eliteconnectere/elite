@@ -6688,6 +6688,19 @@ function removeCategory(kind: "duplicate" | "risky") {
                   <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">Name</span><span className="min-w-0 break-words text-ink">{preview.name || "Not identified"}</span></div>
                   <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">Company</span><span className="min-w-0 break-words text-ink">{preview.company || "Not identified"}</span></div>
                   <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">Website</span><span className="min-w-0 break-all text-ink">{preview.website || "Not identified"}</span></div>
+                  {preview.websiteInsights && (
+                    <div className="rounded-lg border border-line bg-white p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-ink-soft">Website inspection</span>
+                        <span className={`text-[10px] font-semibold ${preview.websiteInsights.status === "inspected" ? "text-emerald-700" : "text-ink-soft"}`}>
+                          {preview.websiteInsights.status === "inspected" ? "Inspected" : preview.websiteInsights.status === "no_website" ? "No website found" : "Unavailable"}
+                        </span>
+                      </div>
+                      {preview.websiteInsights.businessName && <p className="mt-1 text-[12px] font-semibold text-ink">{preview.websiteInsights.businessName}</p>}
+                      {preview.websiteInsights.summary && <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-ink-soft">{preview.websiteInsights.summary}</p>}
+                      {preview.websiteInsights.reason && <p className="mt-1 text-[11px] text-ink-soft">{preview.websiteInsights.reason}</p>}
+                    </div>
+                  )}
                   <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">Template</span><span className="font-semibold text-brand">{mode === "group" ? "Shared message" : `Template ${preview.template}`}</span></div>
                   <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">Subject</span><span className="min-w-0 break-words font-semibold text-ink">{preview.subject || "No subject entered"}</span></div>
                 </div>
