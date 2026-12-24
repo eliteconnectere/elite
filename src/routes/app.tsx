@@ -170,6 +170,7 @@ import { scanCampaignContent, safetyBlockMessage } from "@/lib/contentSafety";
 import { ReviewCRM } from "@/features/workspace/ReviewCRM";
 import { getEntitlements, type Entitlements } from "@/lib/billing.functions";
 import { scanDomains } from "@/lib/domainScan.functions";
+import { inspectRecipientWebsites } from "@/lib/website.functions";
 import { ExpiryReminder } from "@/features/billing/ExpiryReminder";
 import { PromoChip } from "@/features/billing/PromoChip";
 import { CampaignTimerChip } from "@/features/campaign/CampaignTimerChip";
@@ -2053,6 +2054,7 @@ function Workspace() {
         name: r.name,
         company: r.company,
         website: r.website ?? "",
+        websiteInsights: r.websiteInsights,
         template: slot,
         subject: complete ? (mode === "group" ? fillGroup(tpl.subject) : fill(tpl.subject, r)) : "",
         body: complete ? (mode === "group" ? fillGroup(tpl.body) : fill(tpl.body, r)) : "",
@@ -2144,7 +2146,47 @@ function Workspace() {
     const parsed = sourceText ? parseRecipientFileText(sourceText) : recipients;
     const scanned = await enrichWithDomainScan(parsed);
     const duplicates = scanned.filter((recipient) => recipient.status === "duplicate");
-    const list = scanned.filter((recipient) => recipient.status !== "duplicate");
+    let list = scanned.filter((recipient) => recipient.status !== "duplicate");
+
+    // Website inspection is intentionally triggered ONLY by the literal {website}
+    // merge tag in a campaign template. Validation by itself never visits websites.
+    const websiteTagPattern = /\\{\\{\\s*website\\s*\\}\\}|\\{\\s*website\\s*\\}/i;
+    const websiteTriggerPresent = [tplA.subject, tplA.body, tplB.subject, tplB.body]
+      .some((value) => websiteTagPattern.test(value));
+    if (websiteTriggerPresent) {
+      const inspectable = list.filter((recipient) => recipient.status === "valid");
+      if (inspectable.length) {
+        try {
+          const inspections = await inspectRecipientWebsites({
+            data: {
+              recipients: inspectable.map((recipient) => ({
+                email: recipient.email,
+                name: recipient.name,
+                company: recipient.company,
+                website: recipient.website ?? "",
+              })),
+            },
+          });
+          const byEmail = new Map(inspections.results.map((result) => [result.email.toLowerCase(), result]));
+          list = list.map((recipient) => {
+            const result = byEmail.get(recipient.email.toLowerCase());
+            return result ? {
+              ...recipient,
+              website: result.website || recipient.website || "",
+              websiteInsights: result.insights,
+            } : recipient;
+          });
+          const inspectedCount = inspections.results.filter((result) => result.insights.status === "inspected").length;
+          const unavailableCount = inspections.results.length - inspectedCount;
+          if (inspectedCount) toast.success(`Website trigger active: inspected ${inspectedCount} recipient website(s).`);
+          if (unavailableCount) toast.info(`${unavailableCount} website(s) could not be inspected. No business details were invented.`);
+        } catch (error) {
+          console.error("Triggered website inspection failed", error);
+          toast.error("The {website} trigger could not complete website inspection. No website findings were assumed.");
+          return { ok: false, valid: 0, risky: 0, duplicate: duplicates.length };
+        }
+      }
+    }
     if (duplicates.length) {
       archiveToVault(duplicates);
       toast.info(`${duplicates.length} duplicate row(s) were moved to Recipient Quarantine and excluded from sending.`);
@@ -8530,11 +8572,11 @@ onExecuteCurrentCampaign={async () => {
               engineStatus: engine,
               validated,
               totalRecipients: recipients.length,
-              recipients: recipients.slice(0, 100).map(({ email, name, company, website, status, reason }) => ({ email, name, company, website: website ?? "", status, reason })),
+              recipients: recipients.slice(0, 100).map(({ email, name, company, website, websiteInsights, status, reason }) => ({ email, name, company, website: website ?? "", websiteInsights: websiteInsights ?? null, status, reason })),
               templateA: { subject: tplA.subject, body: tplA.body },
               templateB: { subject: tplB.subject, body: tplB.body },
               generatedCount: generated.length,
-              generatedMessages: generated.slice(0, 100).map(({ email, name, company, website, template, subject, body, sent }) => ({ email, name, company, website: website ?? "", template, subject, body, sent })),
+              generatedMessages: generated.slice(0, 100).map(({ email, name, company, website, websiteInsights, template, subject, body, sent }) => ({ email, name, company, website: website ?? "", websiteInsights: websiteInsights ?? null, template, subject, body, sent })),
               campaignSentCount: sentCount,
               localWorkspaceRunCache: campaignRuns.slice(0, 5).map(run => ({ id: run.id, status: run.status, startedAt: run.startedAt, sentCount: run.sentCount, skippedCount: run.skippedCount, failedCount: run.failedCount })),
               quarantinedCount: quarantineVault.length,
