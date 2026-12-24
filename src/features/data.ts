@@ -19,6 +19,8 @@ export type Generated = {
   sent: boolean;
   /** Opened in an external mail app; delivery has not been confirmed. */
   handedOff?: boolean;
+  /** A server-ledger row that is not safe to retry automatically. */
+  blocked?: boolean;
 };
 
 export type Profile = {
