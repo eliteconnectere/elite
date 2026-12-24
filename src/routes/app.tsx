@@ -2131,7 +2131,7 @@ function Workspace() {
     setGenerated(nextGenerated);
     setGenTab("all");
   // Start the selected range at the first recipient not already delivered this exact message.
-  const firstPending = nextGenerated.find((g) => !g.sent && !g.handedOff)?.id ?? 1;
+  const firstPending = nextGenerated.find((g) => !g.sent && !g.handedOff && !g.blocked)?.id ?? 1;
   const resumeFromPending = nextGenerated.some((g) => g.sent || g.handedOff);
   setFrom(resumeFromPending ? firstPending : 1);
   setTo(Math.max(resumeFromPending ? firstPending : 1, Math.min(list.length, (resumeFromPending ? firstPending - 1 : 0) + Math.max(1, scope))));
@@ -2569,7 +2569,7 @@ function removeCategory(kind: "duplicate" | "risky") {
         recipients.filter((r) => r.status === "risky").map((r) => r.email.trim().toLowerCase())
       );
       const next = generatedRef.current.find(
-        (g) => !g.sent && !g.handedOff && g.id >= from && g.id <= to && !done.has(g.email.trim().toLowerCase()) && !riskySet.has(g.email.trim().toLowerCase()),
+        (g) => !g.sent && !g.handedOff && !g.blocked && g.id >= from && g.id <= to && !done.has(g.email.trim().toLowerCase()) && !riskySet.has(g.email.trim().toLowerCase()),
       );
       if (!next) {
         stop("Campaign finished — no pending recipients left in range");
@@ -3166,7 +3166,7 @@ function removeCategory(kind: "duplicate" | "risky") {
         .map((r) => r.email.trim().toLowerCase()),
     );
     const hasPending = generatedRef.current.some(
-      (g) => !g.sent && !g.handedOff && g.id >= from && g.id <= to &&
+      (g) => !g.sent && !g.handedOff && !g.blocked && g.id >= from && g.id <= to &&
         !done.has(g.email.trim().toLowerCase()) &&
         !riskySet.has(g.email.trim().toLowerCase()),
     );
@@ -3714,7 +3714,7 @@ function removeCategory(kind: "duplicate" | "risky") {
     generatedRef.current = currentGenerated;
     setGenerated(currentGenerated);
 
-    const selectedPreview = currentGenerated.filter((g) => g.id >= from && g.id <= to && !g.sent && !g.handedOff);
+    const selectedPreview = currentGenerated.filter((g) => g.id >= from && g.id <= to && !g.sent && !g.handedOff && !g.blocked);
     const incompleteMessages = selectedPreview.filter((g) => !g.body.trim());
     if (selectedPreview.length === 0) {
       toast.info("There are no unsent recipients in the selected range.");
@@ -6830,15 +6830,15 @@ function removeCategory(kind: "duplicate" | "risky") {
                 <button
                   key={g.id}
                   onClick={() => mode === "standard" && openMail(g)}
-                  disabled={g.sent || Boolean(g.handedOff)}
+                  disabled={g.sent || Boolean(g.handedOff) || Boolean(g.blocked)}
                   className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${
-                    g.sent ? "bg-brand-soft/60" : g.handedOff ? "bg-soft" : ""
+                    g.sent ? "bg-brand-soft/60" : g.blocked ? "bg-red-50" : g.handedOff ? "bg-soft" : ""
                   }`}
                 >
                   <span className="min-w-0 flex-1">
                     <span
                       className={`block truncate font-mono text-[12px] ${
-                        g.sent ? "text-brand line-through decoration-brand" : g.handedOff ? "text-ink-soft" : "text-ink"
+                        g.sent ? "text-brand line-through decoration-brand" : g.blocked ? "text-red-700" : g.handedOff ? "text-ink-soft" : "text-ink"
                       }`}
                     >
                       {g.id}. {g.email}
@@ -6852,6 +6852,8 @@ function removeCategory(kind: "duplicate" | "risky") {
                         <Lock className="size-3.5" />
                         <CheckCircle2 className="size-3.5" />
                       </>
+                    ) : g.blocked ? (
+                      <><span className="text-[11.5px] font-semibold text-red-700">Review</span><Lock className="size-3.5 text-red-700" /></>
                     ) : g.handedOff ? (
                       <span className="text-[11px] font-semibold text-ink-soft">Handed off · not confirmed</span>
                     ) : (
