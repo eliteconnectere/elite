@@ -1515,7 +1515,7 @@ function Workspace() {
         const restoredFrom = typeof snapshot.from === "number" ? snapshot.from : 1;
         const restoredTo = typeof snapshot.to === "number" ? snapshot.to : Number.MAX_SAFE_INTEGER;
         const hasPendingQueue = restoredQueue.some((row) =>
-          !row.sent && !row.handedOff && row.id >= restoredFrom && row.id <= restoredTo && Boolean(row.body?.trim())
+          !row.sent && !row.handedOff && !row.blocked && row.id >= restoredFrom && row.id <= restoredTo && Boolean(row.body?.trim())
         );
         if (resumeRequested) {
           if (resumable) activeCampaignIdRef.current = resumable.id;
@@ -3156,6 +3156,7 @@ function removeCategory(kind: "duplicate" | "risky") {
         resumeReconciledCampaignIdRef.current = campaignId;
         resumeReconciliationInProgressRef.current = false;
         if (state.sending > 0 || state.uncertain > 0) {
+          resumeReconciledCampaignIdRef.current = null;
           setEngine("paused"); setScout(false);
           toast.warning("Campaign progress was recovered, but one or more deliveries have an unresolved Gmail outcome. They are protected from duplicate sending; review them before continuing.");
           return;
@@ -3632,7 +3633,7 @@ function removeCategory(kind: "duplicate" | "risky") {
       sent: sentKeys.has(campaignMessageKey(row)),
       handedOff: handedOffKeys.has(campaignMessageKey(row)),
     }));
-    const selected = currentGenerated.filter((row) => row.id >= from && row.id <= to && !row.sent && !row.handedOff);
+    const selected = currentGenerated.filter((row) => row.id >= from && row.id <= to && !row.sent && !row.handedOff && !row.blocked);
     if (!selected.length) throw new Error("There are no unsent eligible recipients in the selected campaign range.");
     if (selected.some((row) => !row.body.trim())) throw new Error("Every selected recipient needs a message body before this campaign can be scheduled.");
     const safetySubject = tplA?.subject || tplB?.subject || "";
