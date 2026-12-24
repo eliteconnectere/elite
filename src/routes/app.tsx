@@ -207,6 +207,10 @@ function isCampaignManuallyPaused(accountId: string) {
   try { return localStorage.getItem(campaignManualPauseKey(accountId)) === "1"; }
   catch { return false; }
 }
+function hasCampaignResumeMarker(accountId: string) {
+  try { return localStorage.getItem(campaignResumeKey(accountId)) === "1"; }
+  catch { return false; }
+}
 /** Campaign currently delivered by the Railway Background Worker for this account. */
 const workerCampaignKey = (accountId: string) => `dm-worker-campaign:${accountId}`;
 const twoWayRotationPreferenceKey = (accountId: string) => `ec-engine-two-way-rotation:${accountId}`;
@@ -1606,7 +1610,7 @@ function Workspace() {
         // A browser campaign left in server state "ready" was interrupted
         // without an intentional Pause/Cancel. Recover it even if iOS killed
         // the app before pagehide could write the local resume marker.
-        if (trackedRun.serverStatus === "ready" && !isCampaignManuallyPaused(uid) && autoResumePreferenceReady && autoResumeEnabled
+        if (trackedRun.serverStatus === "ready" && !isCampaignManuallyPaused(uid) && hasCampaignResumeMarker(uid) && autoResumePreferenceReady && autoResumeEnabled
           && !(eraseRequest && new Date(eraseRequest.expires_at).getTime() <= Date.now())) {
           persistentWorkspaceCampaignIdRef.current = trackedRun.id;
           activeCampaignIdRef.current = trackedRun.id;
