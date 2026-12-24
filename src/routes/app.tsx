@@ -4051,7 +4051,7 @@ function removeCategory(kind: "duplicate" | "risky") {
     const sent = new Set(generated.filter((g) => g.sent).map((g) => g.email.trim().toLowerCase()));
     const nextGenerated = buildGenerated(keep).map((g) => ({ ...g, sent: sent.has(g.email.trim().toLowerCase()) }));
     setRecipients(keep);
-    setRaw(keep.map((r) => r.email).join("\\n"));
+    setRaw(keep.map((r) => r.email).join("\n"));
     setGenerated(nextGenerated);
     generatedRef.current = nextGenerated;
     setTo((currentTo) => Math.min(currentTo, Math.max(keep.length, 1)));
