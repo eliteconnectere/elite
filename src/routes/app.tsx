@@ -6668,57 +6668,6 @@ function removeCategory(kind: "duplicate" | "risky") {
           {twoWay && mode !== "group" && <TemplateEditor title="Template B" value={tplB} onChange={setTplB} rotating />}
         </Card>
 
-        {/* first message review: inspect the exact personalized message before campaign approval */}
-        <Card className="space-y-3" tourId="first-message-preview">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-              <Mail className="size-4 text-brand" /> First Message Preview
-            </h3>
-            <span className="rounded-full border border-brand/30 bg-brand-soft px-2 py-1 text-[10px] font-semibold text-brand">REVIEW BEFORE SENDING</span>
-          </div>
-          <p className="text-[11.5px] leading-snug text-ink-soft">
-            This is the first eligible recipient's message, with the current template and personalization applied. Review it before approving campaign execution.
-          </p>
-          {valid.length > 0 ? (() => {
-            const preview = buildGenerated(valid)[0]!;
-            return (
-              <div className="overflow-hidden rounded-xl border border-line bg-white">
-                <div className="space-y-2 border-b border-line bg-soft p-3 text-[12px]">
-                  <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">To</span><span className="min-w-0 break-all font-medium text-ink">{preview.email}</span></div>
-                  <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">Name</span><span className="min-w-0 break-words text-ink">{preview.name || "Not identified"}</span></div>
-                  <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">Company</span><span className="min-w-0 break-words text-ink">{preview.company || "Not identified"}</span></div>
-                  <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">Website</span><span className="min-w-0 break-all text-ink">{preview.website || "Not identified"}</span></div>
-                  {preview.websiteInsights && (
-                    <div className="rounded-lg border border-line bg-white p-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-ink-soft">Website inspection</span>
-                        <span className={`text-[10px] font-semibold ${preview.websiteInsights.status === "inspected" ? "text-emerald-700" : "text-ink-soft"}`}>
-                          {preview.websiteInsights.status === "inspected" ? "Inspected" : preview.websiteInsights.status === "no_website" ? "No website found" : "Unavailable"}
-                        </span>
-                      </div>
-                      {preview.websiteInsights.businessName && <p className="mt-1 text-[12px] font-semibold text-ink">{preview.websiteInsights.businessName}</p>}
-                      {preview.websiteInsights.summary && <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-ink-soft">{preview.websiteInsights.summary}</p>}
-                      {preview.websiteInsights.reason && <p className="mt-1 text-[11px] text-ink-soft">{preview.websiteInsights.reason}</p>}
-                    </div>
-                  )}
-                  <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">Template</span><span className="font-semibold text-brand">{mode === "group" ? "Shared message" : `Template ${preview.template}`}</span></div>
-                  <div className="flex gap-2"><span className="w-16 shrink-0 text-ink-soft">Subject</span><span className="min-w-0 break-words font-semibold text-ink">{preview.subject || "No subject entered"}</span></div>
-                </div>
-                <div className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words p-4 text-[13px] leading-relaxed text-ink">
-                  {preview.body || "Your message body is empty. Add message text to the template above."}
-                </div>
-              </div>
-            );
-          })() : (
-            <div className="rounded-xl border border-dashed border-line bg-soft p-4 text-center text-[12px] leading-relaxed text-ink-soft">
-              Import and validate recipients to see the actual first message here.
-            </div>
-          )}
-          <p className="flex items-center gap-1.5 text-[11px] font-medium text-brand">
-            <ShieldCheck className="size-3.5 shrink-0" /> Preview only — nothing has been sent. Editing the templates updates this preview.
-          </p>
-        </Card>
-
         {/* elite-only: profiles + execute */}
         {(mode === "elite" || mode === "group") && (
           <>
