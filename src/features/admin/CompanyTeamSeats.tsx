@@ -67,8 +67,14 @@ export function CompanyTeamSeats() {
         </div>
         <div className="mt-2 flex gap-2">
           <input
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") void invite(); }}
-            placeholder="username or username@gmail.com" aria-label="Company Admin email"
+            placeholder="username or username@gmail.com"
+            aria-label="Company Admin email"
+            autoCapitalize="none"
+            autoComplete="email"
             className="min-w-0 flex-1 rounded-xl border border-line bg-background px-3 py-2.5 text-base outline-none focus:border-brand"
           />
           <button type="button" disabled={busy || used >= 3 || !email.trim()}
