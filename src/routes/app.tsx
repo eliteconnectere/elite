@@ -3943,7 +3943,7 @@ function removeCategory(kind: "duplicate" | "risky") {
     setAutoResumePending(false);
     setEngine("sending");
     try {
-      if (uid) localStorage.setItem(campaignResumeKey(uid), "1");
+      if (uid) { localStorage.setItem(campaignResumeKey(uid), "1"); localStorage.removeItem(campaignManualPauseKey(uid)); }
       localStorage.removeItem("ec-engine-resume");
     } catch {}
     setScout(true);
@@ -6989,7 +6989,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                   setCleanupHandled(true);
                   setConfirming(null);
                   log("Saved unverified leads to Recipient Quarantine — sending safe contacts with Elite Engine");
-                  setEngine("sending"); try { if (uid) localStorage.setItem(campaignResumeKey(uid), "1"); localStorage.removeItem("ec-engine-resume"); } catch {} /* EC_RESUME_SENDING_ON_RETURN */;
+                  setEngine("sending"); try { if (uid) { localStorage.setItem(campaignResumeKey(uid), "1"); localStorage.removeItem(campaignManualPauseKey(uid)); } localStorage.removeItem("ec-engine-resume"); } catch {} /* EC_RESUME_SENDING_ON_RETURN */;
                   setScout(true);
                 }}
                 className="w-full rounded-full border border-line bg-soft py-2 text-[12px] font-semibold text-ink hover:bg-neutral-100"
