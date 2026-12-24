@@ -8327,7 +8327,7 @@ onExecuteCurrentCampaign={async () => {
         </p>
         <p className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[12px] font-medium text-ink">
           <a
-            href="https://d-mailer.vercel.app"
+            href="https://eliteconnectere.site"
             className="inline-flex items-center gap-1"
             aria-label="Elite Connectere website"
           >
