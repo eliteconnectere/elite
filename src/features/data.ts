@@ -5,7 +5,7 @@ export type Recipient = {
   name: string;
   company: string;
   /** Best-effort website candidate derived from a custom email domain or supplied in the import. */
-  website?: string;
+  website?: string | undefined;
   status: Status;
   reason: string;
 };
