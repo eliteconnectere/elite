@@ -18,7 +18,8 @@ function isPublicAddress(address: string): boolean {
   const version = isIP(address);
   if (version === 4) {
     const p = address.split(".").map(Number);
-    const [a, b] = p;
+    const a = p[0] ?? -1;
+    const b = p[1] ?? -1;
     return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
       (a === 100 && b! >= 64 && b! <= 127) ||
       (a === 169 && b === 254) ||
