@@ -54,6 +54,8 @@ export type CampaignExecution = {
   finishedAt?: string;
   mode: "standard" | "elite" | "group";
   status: "running" | "paused" | "stopped" | "completed" | "failed" | "scheduled" | "cancelled" | "needs_review";
+  /** Actual persisted campaign status, before ready is presented as paused in the UI. */
+  serverStatus?: string;
   /** Gmail account(s) that actually delivered this campaign, from the canonical recipient ledger. */
   senderEmail?: string;
   targetCount: number;
