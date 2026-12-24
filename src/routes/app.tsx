@@ -2130,9 +2130,11 @@ function Workspace() {
     toast.warning("Validation succeeded, but saved delivery history could not be checked. Existing sends remain protected at send time.");
   }
   const handedOffKeys = new Set(generatedRef.current.filter((g) => g.handedOff).map(campaignMessageKey));
+  const blockedKeys = new Set(generatedRef.current.filter((g) => g.blocked).map(campaignMessageKey));
   const nextGenerated = built.map((g) => ({ ...g,
     sent: locallyCompleted.has(campaignMessageKey(g)) || durableCompleted.has(fingerprintKeys.get(campaignMessageKey(g)) ?? ""),
     handedOff: handedOffKeys.has(campaignMessageKey(g)),
+    blocked: blockedKeys.has(campaignMessageKey(g)),
   }));
   setRecipients(list);
     setValidated(list.length > 0);
@@ -3637,10 +3639,12 @@ function removeCategory(kind: "duplicate" | "risky") {
     const eligibleRecipients = recipients.filter((row) => row.status !== "duplicate" && row.status !== "risky");
     const sentKeys = new Set(generatedRef.current.filter((row) => row.sent).map(campaignMessageKey));
     const handedOffKeys = new Set(generatedRef.current.filter((row) => row.handedOff).map(campaignMessageKey));
+    const blockedKeys = new Set(generatedRef.current.filter((row) => row.blocked).map(campaignMessageKey));
     const currentGenerated = buildGenerated(eligibleRecipients).map((row) => ({
       ...row,
       sent: sentKeys.has(campaignMessageKey(row)),
       handedOff: handedOffKeys.has(campaignMessageKey(row)),
+      blocked: blockedKeys.has(campaignMessageKey(row)),
     }));
     const selected = currentGenerated.filter((row) => row.id >= from && row.id <= to && !row.sent && !row.handedOff && !row.blocked);
     if (!selected.length) throw new Error("There are no unsent eligible recipients in the selected campaign range.");
@@ -3729,10 +3733,12 @@ function removeCategory(kind: "duplicate" | "risky") {
     // Rebuild from current editor values using only eligible rows.
     const previouslySent = new Set(generatedRef.current.filter((g) => g.sent).map(campaignMessageKey));
     const previouslyHandedOff = new Set(generatedRef.current.filter((g) => g.handedOff).map(campaignMessageKey));
+    const previouslyBlocked = new Set(generatedRef.current.filter((g) => g.blocked).map(campaignMessageKey));
     const currentGenerated = buildGenerated(effectiveRecipients).map((g) => ({
       ...g,
       sent: previouslySent.has(campaignMessageKey(g)),
       handedOff: previouslyHandedOff.has(campaignMessageKey(g)),
+      blocked: previouslyBlocked.has(campaignMessageKey(g)),
     }));
     generatedRef.current = currentGenerated;
     setGenerated(currentGenerated);
