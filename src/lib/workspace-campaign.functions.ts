@@ -375,6 +375,7 @@ export const getWorkspaceCampaignHistory = createServerFn({ method: "POST" })
         ...(campaign.completed_at ? { finishedAt: campaign.completed_at } : {}),
         mode,
         status: campaign.status === "ready" ? "paused" : campaign.status,
+        serverStatus: String(campaign.status),
         targetCount: Number(campaign.recipient_count ?? rows.length),
         sentCount: sentRows.length,
         skippedCount: count("skipped"),
