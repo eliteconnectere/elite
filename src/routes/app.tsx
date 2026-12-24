@@ -1598,6 +1598,17 @@ function Workspace() {
           lastError: null,
           senderEmail: trackedRun.senderEmail ?? null,
         });
+        // A browser campaign left in server state "ready" was interrupted
+        // without an intentional Pause/Cancel. Recover it even if iOS killed
+        // the app before pagehide could write the local resume marker.
+        if (trackedRun.serverStatus === "ready" && autoResumePreferenceReady && autoResumeEnabled
+          && !(eraseRequest && new Date(eraseRequest.expires_at).getTime() <= Date.now())) {
+          persistentWorkspaceCampaignIdRef.current = trackedRun.id;
+          activeCampaignIdRef.current = trackedRun.id;
+          setEngine("paused");
+          try { localStorage.setItem(campaignResumeKey(uid), "1"); } catch {}
+          window.setTimeout(() => resumePausedCampaign("automatic"), 0);
+        }
       } else if (trackedCampaignId) {
         // History is capped for the history screen. Fetch the selected campaign
         // directly so older campaigns still reconcile from the canonical ledger.
@@ -1635,7 +1646,7 @@ function Workspace() {
       console.warn("[Campaign] Could not restore canonical campaign history.", error);
     });
     return () => { cancelled = true; };
-  }, [ready, signedIn, uid]);
+  }, [ready, signedIn, uid, autoResumePreferenceReady, autoResumeEnabled, eraseRequest?.expires_at]);
 
   /* ---- subscription / trial state (server is authoritative) ---- */
   useEffect(() => {
@@ -2262,6 +2273,8 @@ function Workspace() {
     // Reset starts a new campaign identity; durable delivery history remains intact.
     persistentWorkspaceCampaignIdRef.current = null;
     persistentWorkspaceCampaignInstanceKeyRef.current = null;
+    resumeReconciledCampaignIdRef.current = null;
+    resumeReconciliationInProgressRef.current = false;
     activeCampaignIdRef.current = null;
     // Clear client-side send locks so a new campaign (new body/subject) can run.
     // Server Permanent Send Protection still blocks the EXACT same message only.
