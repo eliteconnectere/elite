@@ -1,4 +1,4 @@
--- D'Mailer core database bootstrap. Derived from the verified source schema.
+-- Elite Connectere core database bootstrap. Derived from the verified source schema.
 -- Server-only data tables intentionally have no client policies; service role only.
 CREATE TABLE IF NOT EXISTS public.gmail_profiles (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
