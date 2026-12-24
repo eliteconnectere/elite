@@ -548,7 +548,7 @@ async function ensureRexFollowUpSuggestions(
   const timer = setTimeout(() => controller.abort(), 4500);
   try {
     const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
       {
         method: "POST",
         signal: controller.signal,
@@ -578,7 +578,6 @@ async function ensureRexFollowUpSuggestions(
               },
               required: ["suggestions"]
             },
-            temperature: 0.55,
             maxOutputTokens: 220
           }
         })
@@ -783,11 +782,9 @@ do not invent it.
 // Keep the entire provider attempt within a short server-function budget.
   // Keep attempts inside a 28s server budget so Gemini can finish the large system prompt
   // function and surface as a failed page/server action.
-  // Prefer Google's stable Flash-Lite model for high-throughput,
-  // low-latency workloads. Avoid the 3.8 Flash fallback: this app shares
-  // one server-side API project across users, so a busy/heavier model can
-  // amplify contention. 2.5 access is currently capacity-restricted by Google.
-  const models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+  // Use Gemini 3.8 Flash as the primary Rex model. Keep Flash-Lite as a
+  // resilience fallback if 3.8 is temporarily unavailable or rate-limited.
+  const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
   const deadline = Date.now() + 18000;
 
   for (const model of models) {
@@ -1066,7 +1063,6 @@ do not invent it.
             }],
             toolConfig: { functionCallingConfig: { mode: "AUTO" } },
             generationConfig: {
-              temperature: 0.55,
               maxOutputTokens: 1500,
             },
           }),
