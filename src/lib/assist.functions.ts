@@ -782,9 +782,8 @@ do not invent it.
 // Keep the entire provider attempt within a short server-function budget.
   // Keep attempts inside a 28s server budget so Gemini can finish the large system prompt
   // function and surface as a failed page/server action.
-  // Restore Gemini 3.5 Flash-Lite as Rex's primary model.
-  // Keep Gemini 3.1 Flash-Lite as a fallback for temporary provider failures.
-  const models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+  // Use Gemini 3.5 Flash-Lite only. Do not switch to another model.
+  const models = ["gemini-3.5-flash-lite"];
   const deadline = Date.now() + 18000;
 
   for (const model of models) {
