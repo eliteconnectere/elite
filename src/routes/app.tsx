@@ -4812,8 +4812,80 @@ function removeCategory(kind: "duplicate" | "risky") {
                           What happens: Opens the confirmation step for removing risky entries.
                         </p>
                       </section>
+                      <section className="rounded-xl border border-line p-3">
+                        <p className="text-[12.5px] font-semibold text-ink">Gmail profiles — disconnect a profile</p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Where: Workspace → Gmail profiles → open the profile selector.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Gesture: Press and hold the profile row for 2 seconds.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          What happens: Opens the confirmation step to disconnect that Gmail profile. A normal tap still selects the profile.
+                        </p>
+                      </section>
+                      <section className="rounded-xl border border-line p-3">
+                        <p className="text-[12.5px] font-semibold text-ink">Gmail daily target — edit the sending target</p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Where: Workspace → Gmail profiles → a profile's used/target number.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Gesture: Press and hold the target number for about half a second.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          What happens: ProMaxx users can edit that profile's daily target (1–420). Other plans are shown the upgrade prompt.
+                        </p>
+                      </section>
+                      <section className="rounded-xl border border-line p-3">
+                        <p className="text-[12.5px] font-semibold text-ink">Private Chat — conversation actions</p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Where: Private Chat → Conversations or Connections.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Gesture: Open the conversation row's context menu (right-click on desktop or press-and-hold where the device exposes a context menu).
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          What happens: Opens actions for Delete chat, Unfriend or Cancel. A normal tap still opens the conversation.
+                        </p>
+                      </section>
+                      <section className="rounded-xl border border-line p-3">
+                        <p className="text-[12.5px] font-semibold text-ink">Private Chat — message actions and quick reply</p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Where: Inside a Private Chat conversation, on a message bubble.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Gesture: Press and hold a message for about half a second to open its action menu; swipe the message sideways to reveal Reply, then release after the reply indicator appears.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          What happens: The hold opens message actions; the swipe starts a reply to that message.
+                        </p>
+                      </section>
+                      <section className="rounded-xl border border-line p-3">
+                        <p className="text-[12.5px] font-semibold text-ink">Shortcut wheel — automatic spin</p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Where: The floating crown shortcut button, after opening the shortcut wheel.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Gesture: With the wheel open, press and hold the crown for about 2.4 seconds; release to slow the spin.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          What happens: Starts an automatic wheel spin with sound and celebration effects. The spin slows after release.
+                        </p>
+                      </section>
+                      <section className="rounded-xl border border-line p-3">
+                        <p className="text-[12.5px] font-semibold text-ink">Shortcut wheel — rotate manually</p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Where: The open floating shortcut wheel.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          Gesture: Drag around the wheel to rotate the shortcuts.
+                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
+                          What happens: Repositions the shortcut wheel items without opening the selected shortcut while you're dragging.
+                        </p>
+                      </section>
                       <p className="text-[10.5px] leading-relaxed text-ink-soft">
-                        Only shortcuts verified in the app are listed here. New hidden gestures should be added to this directory when they are implemented.
+                        Only interactions verified in the app code are listed here. Double-tap shortcuts are not currently listed because this code inspection did not find an implemented double-tap action.
                       </p>
                     </div>
                   </div>
