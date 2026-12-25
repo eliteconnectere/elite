@@ -43,6 +43,7 @@ export const scanDomains = createServerFn({ method: "POST" })
         const index = cursor++;
         if (index >= data.domains.length) return;
         const domain = data.domains[index];
+        if (!domain) return;
         const { ok, reason } = await probeDomain(domain);
         results[index] = { domain, deliverable: ok, reason };
       }
