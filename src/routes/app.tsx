@@ -655,6 +655,7 @@ function Workspace() {
   const [tplB, setTplB] = useState(TEMPLATE_B);
 
   const [generated, setGenerated] = useState<Generated[]>([]);
+  const [firstMessageReviewOpen, setFirstMessageReviewOpen] = useState(false);
   const [sentRecipientEmails, setSentRecipientEmails] = useState<string[]>([]);
   const [campaignHistory, setCampaignHistory] = useState<CampaignDay[]>([]);
   const [campaignRuns, setCampaignRuns] = useState<CampaignExecution[]>([]);
@@ -6913,6 +6914,14 @@ function removeCategory(kind: "duplicate" | "risky") {
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <button
+                    type="button"
+                    onClick={() => setFirstMessageReviewOpen(true)}
+                    disabled={!validated || generated.length === 0}
+                    className="flex items-center gap-1.5 rounded-full border border-brand/40 bg-brand/5 px-3.5 py-2 text-[12.5px] font-semibold text-brand disabled:opacity-40"
+                  >
+                    <MailCheck className="size-3.5" /> Review First Email
+                  </button>
+                  <button
                     onClick={() => {
                       if (engine === "paused") resumePausedCampaign("manual");
                       else void startCampaign();
@@ -7824,6 +7833,93 @@ function removeCategory(kind: "duplicate" | "risky") {
       {chatSettingsOpen && (
         <ChatSettings settings={settings} onChange={updateSettings} onClose={() => { setChatSettingsOpen(false); const destination = chatSettingsReturnToMenuView; setChatSettingsReturnToMenuView(null); restoreMenuView(destination); }} />
       )}
+      {firstMessageReviewOpen && (() => {
+        const firstMessage = generated.find((row) =>
+          row.id >= from && row.id <= to && !row.sent && !row.handedOff && !row.blocked
+        ) ?? generated[0] ?? null;
+        if (!firstMessage) return null;
+        const website = firstMessage.website?.trim() ?? "";
+        const websiteInfo = firstMessage.websiteInsights;
+        const websiteStatus = websiteInfo?.status ?? (website ? "unavailable" : "no_website");
+        return (
+          <div
+            className="fixed inset-0 z-[100] flex items-end justify-center bg-ink/60 p-0 sm:items-center sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="first-message-review-title"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setFirstMessageReviewOpen(false);
+            }}
+          >
+            <section className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-line bg-background shadow-2xl sm:rounded-2xl">
+              <header className="flex items-center justify-between gap-3 border-b border-line bg-brand px-4 py-3 text-white">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/75">Elite Connectere · Review mode</p>
+                  <h2 id="first-message-review-title" className="mt-0.5 text-[17px] font-bold">First Email Campaign</h2>
+                  <p className="text-[11px] text-white/80">Inspect the actual first personalised email. Nothing is sent from this screen.</p>
+                </div>
+                <button type="button" onClick={() => setFirstMessageReviewOpen(false)} aria-label="Close First Message Review" className="grid size-9 shrink-0 place-items-center rounded-full bg-white/15">
+                  <X className="size-5" />
+                </button>
+              </header>
+              <div className="min-h-0 space-y-3 overflow-y-auto p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[13px] font-bold text-ink">Recipient</h3>
+                  <span className="rounded-full border border-emerald-500/30 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700">Not sent</span>
+                </div>
+                <div className="rounded-xl border border-line p-3">
+                  <p className="text-[13px] font-semibold text-ink">{firstMessage.name || "Recipient"}</p>
+                  <p className="mt-0.5 break-all font-mono text-[11.5px] text-ink-soft">{firstMessage.email}</p>
+                  {firstMessage.company && <p className="mt-1 text-[11.5px] text-ink-soft">{firstMessage.company}</p>}
+                </div>
+                <div className="rounded-xl border border-line p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[13px] font-bold text-ink">Website discovery</h3>
+                    <span className={\`rounded-full px-2 py-1 text-[10px] font-semibold \${websiteStatus === "inspected" ? "bg-emerald-50 text-emerald-700" : "bg-soft text-ink-soft"}\`}>
+                      {websiteStatus === "inspected" ? "Inspected" : websiteStatus === "no_website" ? "No website" : "Unavailable"}
+                    </span>
+                  </div>
+                  {website ? (
+                    <a href={website} target="_blank" rel="noopener noreferrer" className="mt-1.5 block break-all text-[12px] font-semibold text-brand underline underline-offset-2">{website}</a>
+                  ) : (
+                    <p className="mt-1.5 text-[12px] text-ink-soft">No website URL is available for this recipient. The email preview remains available.</p>
+                  )}
+                  {websiteInfo?.businessName && <p className="mt-2 text-[12px] font-semibold text-ink">{websiteInfo.businessName}</p>}
+                  {websiteInfo?.title && <p className="mt-1 text-[11.5px] text-ink-soft">{websiteInfo.title}</p>}
+                  {websiteInfo?.description && <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">{websiteInfo.description}</p>}
+                  {websiteInfo?.headings?.length ? (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {websiteInfo.headings.slice(0, 6).map((heading, index) => <span key={\`\${index}-\${heading}\`} className="rounded-full bg-soft px-2 py-1 text-[10px] text-ink-soft">{heading}</span>)}
+                    </div>
+                  ) : null}
+                  {websiteInfo?.summary && <p className="mt-2 text-[11.5px] leading-relaxed text-ink">{websiteInfo.summary}</p>}
+                  {websiteInfo?.reason && <p className="mt-2 text-[10.5px] text-ink-soft">{websiteInfo.reason}</p>}
+                </div>
+                <div className="rounded-xl border border-line p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h3 className="text-[13px] font-bold text-ink">Actual personalised email</h3>
+                    <span className="rounded-full bg-brand-soft px-2 py-1 text-[10px] font-bold text-brand">Template {firstMessage.template}</span>
+                  </div>
+                  <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-ink-soft">Subject</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-[13px] font-semibold text-ink">{firstMessage.subject || "(No subject)"}</p>
+                  <div className="my-3 border-t border-line" />
+                  <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-ink-soft">Message body</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-ink">{firstMessage.body || "(No message body)"}</p>
+                </div>
+                <p className="flex items-start gap-2 rounded-xl bg-soft p-3 text-[11px] leading-relaxed text-ink-soft">
+                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-brand" />
+                  This is a read-only review of the generated message. Opening or closing it does not send, schedule, or approve the campaign.
+                </p>
+              </div>
+              <footer className="border-t border-line p-3">
+                <button type="button" onClick={() => setFirstMessageReviewOpen(false)} className="w-full rounded-full bg-brand px-4 py-2.5 text-[12.5px] font-semibold text-white">
+                  Close review and return to Workspace
+                </button>
+              </footer>
+            </section>
+          </div>
+        );
+      })()}
       {rangeConfirmOpen && (
         <div className="fixed inset-0 z-[85] flex items-end justify-center bg-ink/50 p-4 sm:items-center" role="alertdialog" aria-modal="true" aria-labelledby="campaign-range-confirm-title" aria-describedby="campaign-range-confirm-description">
           <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-brand/25 bg-white shadow-xl animate-scale-in">
