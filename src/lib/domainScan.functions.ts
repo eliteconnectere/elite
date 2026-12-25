@@ -48,6 +48,6 @@ export const scanDomains = createServerFn({ method: "POST" })
         results[index] = { domain, deliverable: ok, reason };
       }
     };
-    await Promise.all(Array.from({ length: Math.min(40, data.domains.length) }, () => worker()));
+    await Promise.all(Array.from({ length: Math.min(10, data.domains.length) }, () => worker()));
     return { results };
   });
