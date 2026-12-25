@@ -2178,13 +2178,15 @@ function Workspace() {
             } : recipient;
           });
           const inspectedCount = inspections.results.filter((result) => result.insights.status === "inspected").length;
-          const unavailableCount = inspections.results.length - inspectedCount;
-          if (inspectedCount) toast.success(`Website trigger active: inspected ${inspectedCount} recipient website(s).`);
-          if (unavailableCount) toast.info(`${unavailableCount} website(s) could not be inspected. No business details were invented.`);
+          const unavailableCount = inspections.results.filter((result) => result.insights.status !== "inspected").length;
+          const uniqueWebsiteCount = new Set(inspections.results.map((result) => result.website).filter(Boolean)).size;
+          if (inspectedCount) toast.success(`Website trigger active: inspected ${inspectedCount} recipient(s) across ${uniqueWebsiteCount} unique website(s).`);
+          if (unavailableCount) toast.info(`${unavailableCount} recipient website(s) were unavailable or missing. Verified domains remain available; no business details were invented.`);
         } catch (error) {
           console.error("Triggered website inspection failed", error);
-          toast.error("The {website} trigger could not complete website inspection. No website findings were assumed.");
-          return { ok: false, valid: 0, risky: 0, duplicate: duplicates.length };
+          // Website enrichment is supplemental. Keep ordinary recipient validation usable
+          // and leave {website} blank when no verified result is available.
+          toast.warning("Website inspection is temporarily unavailable. Email validation will continue; no website findings were invented.");
         }
       }
     }
