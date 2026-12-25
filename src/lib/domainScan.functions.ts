@@ -52,7 +52,9 @@ async function resolveWithRetry<T>(operation: () => Promise<T>): Promise<
       return { ok: true, value: await operation() };
     } catch (error) {
       lastError = error;
-      if (!isTransientDnsError(error) || attempt === MAX_RETRIES) break;
+      // Retry every non-definitive DNS failure. Some resolvers use codes that
+      // differ by platform; only NXDOMAIN/NODATA are treated as final answers.
+      if (isNoRecordError(error) || attempt === MAX_RETRIES) break;
       await wait(150 * (attempt + 1));
     }
   }
@@ -149,17 +151,32 @@ export const scanDomains = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ results: DomainScanResult[] }> => {
     const results = new Array<DomainScanResult>(data.domains.length);
     let cursor = 0;
-    const worker = async () => {
-      while (true) {
+    const maxWorkers = Math.min(40, data.domains.length);
+    let activeWorkers = maxWorkers;
+    let consecutiveInconclusive = 0;
+    const worker = async (workerId: number) => {
+      while (workerId < activeWorkers) {
         const index = cursor++;
         if (index >= data.domains.length) return;
         const domain = data.domains[index];
         if (!domain) return;
-        results[index] = await probeDomain(domain);
+        const result = await probeDomain(domain);
+        results[index] = result;
+        if (result.status === "inconclusive") {
+          consecutiveInconclusive++;
+          // If several concurrent lookups remain inconclusive after retries,
+          // reduce pressure for the remaining queue (40 → 20 → 10).
+          if (consecutiveInconclusive >= 3 && activeWorkers > 10) {
+            activeWorkers = Math.max(10, Math.floor(activeWorkers / 2));
+            consecutiveInconclusive = 0;
+          }
+        } else {
+          consecutiveInconclusive = 0;
+        }
       }
     };
-    // Keep the fast 40-worker throughput. Retries and explicit inconclusive
-    // outcomes prevent resolver pressure from becoming false invalid results.
-    await Promise.all(Array.from({ length: Math.min(40, data.domains.length) }, () => worker()));
+    // Start fast, then back off only when repeated inconclusive DNS outcomes
+    // suggest the resolver is struggling. Every result stays indexed by domain.
+    await Promise.all(Array.from({ length: maxWorkers }, (_, workerId) => worker(workerId)));
     return { results };
   });
