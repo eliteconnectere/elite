@@ -1,38 +1,149 @@
 import { createServerFn } from "@tanstack/react-start";
 
-export type DomainScanResult = { domain: string; deliverable: boolean; reason: string };
-const cache = new Map<string, { ok: boolean; reason: string; at: number }>();
-const CACHE_MS = 10 * 60 * 1000;
+export type DomainScanStatus = "deliverable" | "undeliverable" | "inconclusive";
+export type DomainScanResult = {
+  domain: string;
+  status: DomainScanStatus;
+  reason: string;
+};
 
-async function probeDomain(domain: string): Promise<{ ok: boolean; reason: string }> {
-  const key = domain.toLowerCase();
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return { ok: hit.ok, reason: hit.reason };
-  const dns = await import("node:dns/promises");
-  try {
-    const mx = await dns.resolveMx(key);
-    if (Array.isArray(mx) && mx.length) {
-      const result = { ok: true, reason: "MX records found — domain can receive mail", at: Date.now() };
-      cache.set(key, result); return { ok: true, reason: result.reason };
-    }
-  } catch {}
-  try {
-    const a = await dns.resolve4(key);
-    if (Array.isArray(a) && a.length) {
-      const result = { ok: true, reason: "No MX, but domain resolves — treated as deliverable", at: Date.now() };
-      cache.set(key, result); return { ok: true, reason: result.reason };
-    }
-  } catch {}
-  const result = { ok: false, reason: "Domain has no mail servers (no MX / no DNS) — likely invalid", at: Date.now() };
-  cache.set(key, result); return { ok: false, reason: result.reason };
+type CachedResult = {
+  status: "deliverable" | "undeliverable";
+  reason: string;
+  at: number;
+};
+
+const cache = new Map<string, CachedResult>();
+const POSITIVE_CACHE_MS = 10 * 60 * 1000;
+const NEGATIVE_CACHE_MS = 2 * 60 * 1000;
+const MAX_RETRIES = 2;
+const TRANSIENT_DNS_CODES = new Set([
+  "EAI_AGAIN", "ESERVFAIL", "ETIMEOUT", "ECONNREFUSED", "ECONNRESET",
+  "EREFUSED", "EBUSY", "EIO",
+]);
+
+function dnsCode(error: unknown): string {
+  if (!error || typeof error !== "object") return "";
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" ? code : "";
 }
 
-/** Check every unique email domain concurrently, with an in-memory DNS cache. */
+function isTransientDnsError(error: unknown): boolean {
+  const code = dnsCode(error);
+  return TRANSIENT_DNS_CODES.has(code);
+}
+
+function isNoRecordError(error: unknown): boolean {
+  const code = dnsCode(error);
+  return code === "ENODATA" || code === "ENOTFOUND";
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Retry temporary resolver failures; never convert them into permanent negatives. */
+async function resolveWithRetry<T>(operation: () => Promise<T>): Promise<
+  { ok: true; value: T } | { ok: false; error: unknown }
+> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      return { ok: true, value: await operation() };
+    } catch (error) {
+      lastError = error;
+      if (!isTransientDnsError(error) || attempt === MAX_RETRIES) break;
+      await wait(150 * (attempt + 1));
+    }
+  }
+  return { ok: false, error: lastError };
+}
+
+function inconclusive(domain: string, reason: string): DomainScanResult {
+  return { domain, status: "inconclusive", reason };
+}
+
+function remember(domain: string, status: CachedResult["status"], reason: string): DomainScanResult {
+  cache.set(domain, { status, reason, at: Date.now() });
+  return { domain, status, reason };
+}
+
+/**
+ * Checks mail routing, not mailbox existence. A positive MX or implicit-MX
+ * address record means the domain has a mail-routing path; it cannot prove
+ * that a particular local part/mailbox exists.
+ */
+async function probeDomain(domain: string): Promise<DomainScanResult> {
+  const key = domain.toLowerCase();
+  const hit = cache.get(key);
+  if (hit) {
+    const ttl = hit.status === "deliverable" ? POSITIVE_CACHE_MS : NEGATIVE_CACHE_MS;
+    if (Date.now() - hit.at < ttl) {
+      return { domain: key, status: hit.status, reason: hit.reason };
+    }
+    cache.delete(key);
+  }
+
+  const dns = await import("node:dns/promises");
+  const mxResult = await resolveWithRetry(() => dns.resolveMx(key));
+
+  if (mxResult.ok) {
+    const records = mxResult.value;
+    // RFC 7505 Null MX explicitly states that the domain does not accept email.
+    if (records.some((record) => record.exchange === ".")) {
+      return remember(key, "undeliverable", "Domain publishes Null MX and explicitly does not accept email.");
+    }
+    if (records.some((record) => Boolean(record.exchange))) {
+      return remember(key, "deliverable", "Mail exchanger records found; domain has a mail-routing path.");
+    }
+    // An empty successful MX answer is treated like no MX and checked for implicit MX.
+  } else if (isTransientDnsError(mxResult.error)) {
+    return inconclusive(key, `Temporary DNS resolver failure while checking MX (${dnsCode(mxResult.error) || "unknown"}); retry required.`);
+  } else if (!isNoRecordError(mxResult.error)) {
+    return inconclusive(key, `MX lookup was inconclusive (${dnsCode(mxResult.error) || "unknown DNS error"}); retry required.`);
+  } else if (dnsCode(mxResult.error) === "ENOTFOUND") {
+    return remember(key, "undeliverable", "DNS reports that the domain does not exist (NXDOMAIN).");
+  }
+
+  // No MX record: SMTP permits implicit MX when A or AAAA records exist.
+  const [aResult, aaaaResult] = await Promise.all([
+    resolveWithRetry(() => dns.resolve4(key)),
+    resolveWithRetry(() => dns.resolve6(key)),
+  ]);
+
+  const hasA = aResult.ok && aResult.value.length > 0;
+  const hasAaaa = aaaaResult.ok && aaaaResult.value.length > 0;
+  if (hasA || hasAaaa) {
+    return remember(key, "deliverable", "No MX record, but an A/AAAA address exists for implicit mail routing.");
+  }
+
+  const temporaryFailure =
+    (!aResult.ok && !isNoRecordError(aResult.error)) ||
+    (!aaaaResult.ok && !isNoRecordError(aaaaResult.error));
+  if (temporaryFailure) {
+    const codes = [aResult, aaaaResult]
+      .filter((result): result is { ok: false; error: unknown } => !result.ok)
+      .map((result) => dnsCode(result.error))
+      .filter(Boolean);
+    return inconclusive(key, `Address-record lookup was inconclusive (${codes.join(", ") || "DNS error"}); retry required.`);
+  }
+
+  if (
+    (!aResult.ok && dnsCode(aResult.error) === "ENOTFOUND") ||
+    (!aaaaResult.ok && dnsCode(aaaaResult.error) === "ENOTFOUND")
+  ) {
+    return remember(key, "undeliverable", "DNS reports that the domain does not exist (NXDOMAIN).");
+  }
+
+  return remember(key, "undeliverable", "No MX, A, or AAAA records were found; no implicit mail-routing path exists.");
+}
+
+/** Scan each unique email domain; transient DNS failures remain inconclusive. */
 export const scanDomains = createServerFn({ method: "POST" })
   .inputValidator((input: { domains: string[] }) => {
     const raw = Array.isArray(input?.domains) ? input.domains : [];
     const domains = [...new Set(raw.map((d) => String(d ?? "").trim().toLowerCase())
-      .filter((d) => d.length > 0 && d.includes(".") && d.length < 253))].slice(0, 20000);
+      .filter((d) => /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(d) && d.length < 253))].slice(0, 20000);
     return { domains };
   })
   .handler(async ({ data }): Promise<{ results: DomainScanResult[] }> => {
@@ -44,10 +155,11 @@ export const scanDomains = createServerFn({ method: "POST" })
         if (index >= data.domains.length) return;
         const domain = data.domains[index];
         if (!domain) return;
-        const { ok, reason } = await probeDomain(domain);
-        results[index] = { domain, deliverable: ok, reason };
+        results[index] = await probeDomain(domain);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(10, data.domains.length) }, () => worker()));
+    // Keep the fast 40-worker throughput. Retries and explicit inconclusive
+    // outcomes prevent resolver pressure from becoming false invalid results.
+    await Promise.all(Array.from({ length: Math.min(40, data.domains.length) }, () => worker()));
     return { results };
   });
