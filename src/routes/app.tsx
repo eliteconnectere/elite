@@ -2577,6 +2577,11 @@ function removeCategory(kind: "duplicate" | "risky") {
 
   function openMail(g: Generated) {
     if (g.sent || g.handedOff || g.blocked) return;
+    const recipientStatus = recipients.find((recipient) => recipient.email.trim().toLowerCase() === g.email.trim().toLowerCase())?.status;
+    if (recipientStatus === "unverified") {
+      toast.warning("This recipient's domain could not be verified. Recheck the DNS result before opening a send draft.");
+      return;
+    }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       toast.error("You're offline — reconnect to send.");
       return;
