@@ -14,6 +14,15 @@ type WebsiteInsights = {
   reason?: string;
 };
 
+const FREE_EMAIL_HOSTS = new Set([
+  "gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.uk", "outlook.com",
+  "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com", "aol.com",
+  "proton.me", "protonmail.com", "gmx.com", "gmx.net", "mail.com",
+  "yandex.com", "zoho.com", "fastmail.com", "hey.com"
+]);
+const INSPECTION_CACHE_MS = 6 * 60 * 60 * 1000;
+const inspectionCache = new Map<string, { expiresAt: number; value: { website: string; insights: WebsiteInsights } }>();
+
 function isPublicAddress(address: string): boolean {
   const version = isIP(address);
   if (version === 4) {
@@ -22,12 +31,9 @@ function isPublicAddress(address: string): boolean {
     const b = p[1] ?? -1;
     return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
       (a === 100 && b! >= 64 && b! <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b! >= 16 && b! <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 192 && b === 0) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      (a === 203 && b === 0));
+      (a === 169 && b === 254) || (a === 172 && b! >= 16 && b! <= 31) ||
+      (a === 192 && b === 168) || (a === 192 && b === 0) ||
+      (a === 198 && (b === 18 || b === 19)) || (a === 203 && b === 0));
   }
   if (version === 6) {
     const normalized = address.toLowerCase();
@@ -60,14 +66,24 @@ async function assertPublicWebsiteUrl(value: string): Promise<URL> {
   return url;
 }
 
+function candidateWebsite(input: RecipientWebsiteInput): string {
+  const supplied = String(input.website ?? "").trim();
+  const emailDomain = String(input.email ?? "").trim().toLowerCase().split("@").pop() ?? "";
+  const candidate = supplied || (emailDomain && !FREE_EMAIL_HOSTS.has(emailDomain) ? emailDomain : "");
+  if (!candidate) return "";
+  const withProtocol = /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
+  try {
+    const url = new URL(withProtocol);
+    return url.hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
 function decodeEntities(value: string): string {
   return value
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
+    .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
     .replace(/&#(\d+);/g, (_m, n: string) => String.fromCodePoint(Math.min(0x10ffff, Number(n))))
     .replace(/&#x([0-9a-f]+);/gi, (_m, n: string) => String.fromCodePoint(Math.min(0x10ffff, parseInt(n, 16))));
 }
@@ -85,40 +101,33 @@ function extractInsights(html: string): WebsiteInsights {
   };
   const description = meta("description") || meta("og:description");
   const businessName = meta("og:site_name") || meta("application-name") || title;
-  const headings = [...html.matchAll(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/gi)]
-    .slice(0, 12)
-    .map((match) => decodeEntities((match[1] ?? "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim())
-    .filter(Boolean);
+  const headings = [...html.matchAll(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/gi)].slice(0, 12)
+    .map((match) => decodeEntities((match[1] ?? "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim()).filter(Boolean);
   const visibleText = decodeEntities(html
     .replace(/<(script|style|noscript|svg|iframe|nav|footer)\b[\s\S]*?<\/\1>/gi, " ")
     .replace(/<(?:br|\/p|\/div|\/section|\/article|\/li|\/h[1-6])\b[^>]*>/gi, " ")
-    .replace(/<[^>]+>/g, " "))
-    .replace(/\s+/g, " ").trim().slice(0, 6000);
+    .replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 6000);
   if (!title && !description && !headings.length && !visibleText) {
     return { status: "unavailable", reason: "The homepage did not expose readable business content." };
   }
   const summaryParts = [description, ...headings.slice(0, 6), visibleText.slice(0, 1800)].filter(Boolean);
   return {
-    status: "inspected",
-    ...(title ? { title } : {}),
-    ...(description ? { description } : {}),
-    ...(businessName ? { businessName } : {}),
-    ...(headings.length ? { headings } : {}),
+    status: "inspected", ...(title ? { title } : {}), ...(description ? { description } : {}),
+    ...(businessName ? { businessName } : {}), ...(headings.length ? { headings } : {}),
     summary: summaryParts.join(" | ").slice(0, 2400),
   };
 }
 
-async function inspectOne(input: RecipientWebsiteInput) {
-  const email = String(input.email ?? "").trim().toLowerCase();
-  const rawWebsite = String(input.website ?? "").trim();
-  if (!rawWebsite) return { email, website: "", insights: { status: "no_website" as const, reason: "No website URL was supplied or could be inferred from this recipient." } };
-  let current = /^https?:\/\//i.test(rawWebsite) ? rawWebsite : `https://${rawWebsite}`;
+async function inspectDomain(domain: string): Promise<{ website: string; insights: WebsiteInsights }> {
+  const cached = inspectionCache.get(domain);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const fallbackWebsite = `https://${domain}`;
+  let current = fallbackWebsite;
   try {
     for (let hop = 0; hop <= 3; hop++) {
       const url = await assertPublicWebsiteUrl(current);
       const response = await fetch(url, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(9000),
+        redirect: "manual", signal: AbortSignal.timeout(7000),
         headers: { "User-Agent": "EliteConnectereWebsiteInspector/1.0 (+https://eliteconnectere.site)", "Accept": "text/html,application/xhtml+xml" },
       });
       if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -132,8 +141,6 @@ async function inspectOne(input: RecipientWebsiteInput) {
       if (!contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
         throw new Error("The homepage did not return readable HTML.");
       }
-      const length = Number(response.headers.get("content-length") ?? 0);
-      if (length > 1_000_000) throw new Error("The homepage is too large to inspect safely.");
       const reader = response.body?.getReader();
       if (!reader) throw new Error("The homepage response was empty.");
       const chunks: Uint8Array[] = [];
@@ -148,20 +155,23 @@ async function inspectOne(input: RecipientWebsiteInput) {
       const bytes = new Uint8Array(total);
       let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-      const html = new TextDecoder().decode(bytes);
-      return { email, website: url.origin, insights: extractInsights(html) };
+      const value = { website: url.origin, insights: extractInsights(new TextDecoder().decode(bytes)) };
+      inspectionCache.set(domain, { expiresAt: Date.now() + INSPECTION_CACHE_MS, value });
+      return value;
     }
     throw new Error("The website could not be inspected.");
   } catch (error) {
-    return {
-      email,
-      website: rawWebsite,
+    const value = {
+      website: fallbackWebsite,
       insights: { status: "unavailable" as const, reason: error instanceof Error ? error.message.slice(0, 240) : "Website inspection failed." },
     };
+    // Cache failures briefly to avoid repeatedly waiting on dead hosts.
+    inspectionCache.set(domain, { expiresAt: Date.now() + 2 * 60 * 1000, value });
+    return value;
   }
 }
 
-/** Called only by Workspace validation when a campaign template contains {website}. */
+/** Triggered by {website}; infer missing website domains from B2B work-email domains. */
 export const inspectRecipientWebsites = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { recipients: RecipientWebsiteInput[] }) => {
@@ -180,11 +190,32 @@ export const inspectRecipientWebsites = createServerFn({ method: "POST" })
     return { recipients };
   })
   .handler(async ({ data }) => {
-    const results: Array<{ email: string; website: string; insights: WebsiteInsights }> = [];
-    const concurrency = 6;
-    for (let index = 0; index < data.recipients.length; index += concurrency) {
-      const batch = data.recipients.slice(index, index + concurrency);
-      results.push(...await Promise.all(batch.map(inspectOne)));
-    }
-    return { results };
+    const domainByEmail = new Map<string, string>();
+    const uniqueDomains = [...new Set(data.recipients.map((recipient) => {
+      const domain = candidateWebsite(recipient);
+      domainByEmail.set(recipient.email, domain);
+      return domain;
+    }).filter(Boolean))];
+    const inspected = new Map<string, { website: string; insights: WebsiteInsights }>();
+    let cursor = 0;
+    const worker = async () => {
+      while (true) {
+        const index = cursor++;
+        if (index >= uniqueDomains.length) return;
+        const domain = uniqueDomains[index];
+        inspected.set(domain, await inspectDomain(domain));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(16, uniqueDomains.length) }, () => worker()));
+    return {
+      results: data.recipients.map((recipient) => {
+        const domain = domainByEmail.get(recipient.email) ?? "";
+        const result = inspected.get(domain);
+        if (!domain) return {
+          email: recipient.email, website: "",
+          insights: { status: "no_website" as const, reason: "No business website was supplied, and this email uses a general email provider rather than a company domain." },
+        };
+        return { email: recipient.email, website: result?.website ?? `https://${domain}`, insights: result?.insights ?? { status: "unavailable" as const, reason: "Website inspection did not return a result." } };
+      }),
+    };
   });
