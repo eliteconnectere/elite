@@ -598,7 +598,11 @@ async function enrichWithDomainScan(list: Recipient[]): Promise<Recipient[]> {
     });
   } catch (e) {
     console.error("Domain scan failed", e);
-    return list;
+    // A failed scan is not evidence that a domain is valid or invalid.
+    // Hold syntactically valid rows as unverified until the user retries.
+    return list.map((recipient) => recipient.status === "valid"
+      ? { ...recipient, status: "unverified" as const, reason: "DNS verification did not complete. Retry validation; this is not a confirmed invalid domain." }
+      : recipient);
   }
 }
 
