@@ -203,6 +203,7 @@ export const inspectRecipientWebsites = createServerFn({ method: "POST" })
         const index = cursor++;
         if (index >= uniqueDomains.length) return;
         const domain = uniqueDomains[index];
+        if (!domain) return;
         inspected.set(domain, await inspectDomain(domain));
       }
     };
