@@ -7875,7 +7875,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                 <div className="rounded-xl border border-line p-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-[13px] font-bold text-ink">Website discovery</h3>
-                    <span className={\`rounded-full px-2 py-1 text-[10px] font-semibold \${websiteStatus === "inspected" ? "bg-emerald-50 text-emerald-700" : "bg-soft text-ink-soft"}\`}>
+                    <span className={"rounded-full px-2 py-1 text-[10px] font-semibold " + (websiteStatus === "inspected" ? "bg-emerald-50 text-emerald-700" : "bg-soft text-ink-soft")}>
                       {websiteStatus === "inspected" ? "Inspected" : websiteStatus === "no_website" ? "No website" : "Unavailable"}
                     </span>
                   </div>
@@ -7889,7 +7889,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                   {websiteInfo?.description && <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">{websiteInfo.description}</p>}
                   {websiteInfo?.headings?.length ? (
                     <div className="mt-2 flex flex-wrap gap-1">
-                      {websiteInfo.headings.slice(0, 6).map((heading, index) => <span key={\`\${index}-\${heading}\`} className="rounded-full bg-soft px-2 py-1 text-[10px] text-ink-soft">{heading}</span>)}
+                      {websiteInfo.headings.slice(0, 6).map((heading, index) => <span key={index} className="rounded-full bg-soft px-2 py-1 text-[10px] text-ink-soft">{heading}</span>)}
                     </div>
                   ) : null}
                   {websiteInfo?.summary && <p className="mt-2 text-[11.5px] leading-relaxed text-ink">{websiteInfo.summary}</p>}
