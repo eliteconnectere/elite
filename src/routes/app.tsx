@@ -588,8 +588,11 @@ async function enrichWithDomainScan(list: Recipient[]): Promise<Recipient[]> {
       const domain = (r.email.split("@")[1] ?? "").toLowerCase();
       const hit = map.get(domain);
       if (!hit) return r;
-      if (!hit.deliverable) {
+      if (hit.status === "undeliverable") {
         return { ...r, status: "risky" as const, reason: hit.reason };
+      }
+      if (hit.status === "inconclusive") {
+        return { ...r, status: "unverified" as const, reason: hit.reason };
       }
       return { ...r, reason: hit.reason };
     });
@@ -2023,6 +2026,7 @@ function Workspace() {
     valid: valid.length,
     duplicate: recipients.filter((r) => r.status === "duplicate").length,
     risky: recipients.filter((r) => r.status === "risky").length,
+    unverified: recipients.filter((r) => r.status === "unverified").length,
   };
   const sentCount = generated.filter((g) => g.sent).length;
   // Pending/Queued cover the whole current dataset — nothing is dropped unless the user removes it.
@@ -2133,15 +2137,15 @@ function Workspace() {
   }
 
   /** Re-validating never touches the 24-hour Gmail trackers — only the list. */
-  async function validateCore(rawOverride?: string): Promise<{ ok: boolean; valid: number; risky: number; duplicate: number }> {
+  async function validateCore(rawOverride?: string): Promise<{ ok: boolean; valid: number; risky: number; unverified: number; duplicate: number }> {
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       toast.error("You're offline — reconnect to validate recipients.");
-      return { ok: false, valid: 0, risky: 0, duplicate: 0 };
+      return { ok: false, valid: 0, risky: 0, unverified: 0, duplicate: 0 };
     }
     const validationSource = rawOverride ?? raw;
     if (!validationSource.trim() && recipients.length === 0) {
       guideTo("recipients", "Add some email addresses first — paste a list or use Smart Fill.");
-      return { ok: false, valid: 0, risky: 0, duplicate: 0 };
+      return { ok: false, valid: 0, risky: 0, unverified: 0, duplicate: 0 };
     }
     const sourceText = validationSource.trim() || rexImportRawRef.current.trim();
     const parsed = sourceText ? parseRecipientFileText(sourceText) : recipients;
@@ -2196,7 +2200,7 @@ function Workspace() {
     }
     if (list.length === 0) {
       toast.error(duplicates.length ? "No unique recipients remain. Duplicate addresses are safely stored in Recipient Quarantine." : "No usable recipient addresses were found. Check the list and try again.");
-      return { ok: false, valid: 0, risky: 0, duplicate: duplicates.length };
+      return { ok: false, valid: 0, risky: 0, unverified: 0, duplicate: duplicates.length };
     }
   const built = buildGenerated(list);
   const locallyCompleted = new Set(generated.filter((g) => g.sent).map(campaignMessageKey));
@@ -2248,13 +2252,16 @@ function Workspace() {
   }
     setCleanupHandled(false);
     rememberSmartFillSet(list);
-    toast.success(`Validation completed: ${list.filter(r => r.status === "valid").length} valid, ${list.filter(r => r.status === "risky").length} risky, ${duplicates.length} duplicate(s) quarantined and excluded.`);
-    return { ok: true, valid: list.filter(r => r.status === "valid").length, risky: list.filter(r => r.status === "risky").length, duplicate: duplicates.length };
+    const validCount = list.filter(r => r.status === "valid").length;
+    const riskyCount = list.filter(r => r.status === "risky").length;
+    const unverifiedCount = list.filter(r => r.status === "unverified").length;
+    toast.success(`Validation completed: ${validCount} valid, ${riskyCount} risky, ${unverifiedCount} unverified, ${duplicates.length} duplicate(s) quarantined.`);
+    return { ok: true, valid: validCount, risky: riskyCount, unverified: unverifiedCount, duplicate: duplicates.length };
   }
 
-  async function validate(rawOverride?: string): Promise<{ ok: boolean; valid: number; risky: number; duplicate: number }> {
+  async function validate(rawOverride?: string): Promise<{ ok: boolean; valid: number; risky: number; unverified: number; duplicate: number }> {
     if (validationInFlightRef.current) {
-      return { ok: false, valid: 0, risky: 0, duplicate: 0 };
+      return { ok: false, valid: 0, risky: 0, unverified: 0, duplicate: 0 };
     }
     validationInFlightRef.current = true;
     // Keep the button visually unchanged for fast local validations. Only show
@@ -2683,7 +2690,7 @@ function removeCategory(kind: "duplicate" | "risky") {
       // Email-only legacy history cannot block a new subject/body.
       for (const e of claimedRef.current) done.add(e);
       const riskySet = new Set(
-        recipients.filter((r) => r.status === "risky").map((r) => r.email.trim().toLowerCase())
+        recipients.filter((r) => (r.status === "risky" || r.status === "unverified")).map((r) => r.email.trim().toLowerCase())
       );
       const next = generatedRef.current.find(
         (g) => !g.sent && !g.handedOff && !g.blocked && g.id >= from && g.id <= to && !done.has(g.email.trim().toLowerCase()) && !riskySet.has(g.email.trim().toLowerCase()),
@@ -2936,7 +2943,7 @@ function removeCategory(kind: "duplicate" | "risky") {
       }
       const pendingRows = generatedRef.current.filter((row) =>
         !row.sent && !row.handedOff && !row.blocked && row.id >= from && row.id <= to &&
-        !recipients.some((recipient) => recipient.email.trim().toLowerCase() === row.email.trim().toLowerCase() && (recipient.status === "risky" || recipient.status === "duplicate"))
+        !recipients.some((recipient) => recipient.email.trim().toLowerCase() === row.email.trim().toLowerCase() && (recipient.status === "risky" || recipient.status === "unverified" || recipient.status === "duplicate"))
       );
       if (!pendingRows.length) {
         setEngine("idle"); setScout(false); finishCampaignRun("completed");
@@ -3122,7 +3129,7 @@ function removeCategory(kind: "duplicate" | "risky") {
     }));
     setGenerated(sourceRows);
     generatedRef.current = sourceRows;
-    const blocked = new Set(sourceRecipients.filter((r) => r.status === "risky" || r.status === "duplicate").map((r) => r.email.trim().toLowerCase()));
+    const blocked = new Set(sourceRecipients.filter((r) => r.status === "risky" || r.status === "unverified" || r.status === "duplicate").map((r) => r.email.trim().toLowerCase()));
     const sent = new Set([
       ...sourceRows.filter((g) => g.sent).map((g) => g.email.trim().toLowerCase()),
     ]);
@@ -3282,7 +3289,7 @@ function removeCategory(kind: "duplicate" | "risky") {
       generatedRef.current.filter((g) => g.sent).map((g) => g.email.trim().toLowerCase()),
     );
     const riskySet = new Set(
-      recipients.filter((r) => r.status === "risky" || r.status === "duplicate")
+      recipients.filter((r) => r.status === "risky" || r.status === "unverified" || r.status === "duplicate")
         .map((r) => r.email.trim().toLowerCase()),
     );
     const hasPending = generatedRef.current.some(
@@ -3731,7 +3738,7 @@ function removeCategory(kind: "duplicate" | "risky") {
     if (mode === "standard") throw new Error("Standard Mode opens email drafts manually and cannot be scheduled for automatic sending.");
     if (engine === "sending" || engine === "paused") throw new Error("Pause or finish the current run before scheduling this campaign.");
     if (!validated || generatedRef.current.length === 0) throw new Error("Validate the recipient list and prepare the campaign before scheduling.");
-    const eligibleRecipients = recipients.filter((row) => row.status !== "duplicate" && row.status !== "risky");
+    const eligibleRecipients = recipients.filter((row) => row.status !== "duplicate" && row.status !== "risky" && row.status !== "unverified");
     const sentKeys = new Set(generatedRef.current.filter((row) => row.sent).map(campaignMessageKey));
     const handedOffKeys = new Set(generatedRef.current.filter((row) => row.handedOff).map(campaignMessageKey));
     const blockedKeys = new Set(generatedRef.current.filter((row) => row.blocked).map(campaignMessageKey));
@@ -3817,14 +3824,14 @@ function removeCategory(kind: "duplicate" | "risky") {
     }
 
     // Auto-quarantine excluded rows before constructing the execution dataset.
-    if (!cleanupHandled && (counts.duplicate > 0 || counts.risky > 0)) {
-      removeStatuses(["duplicate", "risky"]);
+    if (!cleanupHandled && (counts.duplicate > 0 || counts.risky > 0 || counts.unverified > 0)) {
+      removeStatuses(["duplicate", "risky", "unverified"]);
       setCleanupHandled(true);
       toast.info(
-        `Saved ${counts.risky + counts.duplicate} risky/duplicate lead(s) to Vault. Sending safe contacts${mode === "group" ? " with Multi-Recipient Sending" : mode === "elite" ? " on Elite Engine" : " in Standard Mode"}…`,
+        `Saved ${counts.risky + counts.unverified + counts.duplicate} risky/unverified/duplicate lead(s) to Vault. Sending safe contacts${mode === "group" ? " with Multi-Recipient Sending" : mode === "elite" ? " on Elite Engine" : " in Standard Mode"}…`,
       );
     }
-    const effectiveRecipients = recipients.filter((r) => r.status !== "duplicate" && r.status !== "risky");
+    const effectiveRecipients = recipients.filter((r) => r.status !== "duplicate" && r.status !== "risky" && r.status !== "unverified");
     // Rebuild from current editor values using only eligible rows.
     const previouslySent = new Set(generatedRef.current.filter((g) => g.sent).map(campaignMessageKey));
     const previouslyHandedOff = new Set(generatedRef.current.filter((g) => g.handedOff).map(campaignMessageKey));
@@ -3975,7 +3982,7 @@ function removeCategory(kind: "duplicate" | "risky") {
     }
 
     // Create an execution ledger only after readiness and safety checks pass.
-    const riskyEmails = new Set(recipients.filter(r => r.status === "risky").map(r => r.email.trim().toLowerCase()));
+    const riskyEmails = new Set(recipients.filter(r => (r.status === "risky" || r.status === "unverified")).map(r => r.email.trim().toLowerCase()));
     const runId = persistentWorkspaceCampaignIdRef.current ?? crypto.randomUUID();
     const runStartedAt = new Date().toISOString();
     const initialSkipped: CampaignRecipientResult[] = inRange
@@ -4082,7 +4089,7 @@ function removeCategory(kind: "duplicate" | "risky") {
     if (counts.duplicate > 0) setConfirming({ kind: "duplicate", count: counts.duplicate });
   }, 2000);
   const riskyPress = useLongPress(() => {
-    if (counts.risky > 0) setConfirming({ kind: "risky", count: counts.risky });
+    if (counts.risky + counts.unverified > 0) setConfirming({ kind: "risky", count: counts.risky + counts.unverified });
   }, 2000);
   const editListPress = useLongPress(() => {
     if (recipients.length === 0) return;
@@ -6553,6 +6560,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                   ["valid", counts.valid, ShieldCheck],
                   ["duplicate", counts.duplicate, XCircle],
                   ["risky", counts.risky, AlertTriangle],
+                  ["unverified", counts.unverified, Info],
                 ] as [Status, number, typeof ShieldCheck][]
               ).map(([key, n, Icon]) => {
                 const press =
@@ -6615,18 +6623,18 @@ function removeCategory(kind: "duplicate" | "risky") {
             </div>
             <p className="mt-1.5 text-[11px] leading-snug text-ink-soft">
               Total {recipients.length.toLocaleString()} · Valid {counts.valid.toLocaleString()} · Duplicate{" "}
-              {counts.duplicate.toLocaleString()} · Risky {counts.risky.toLocaleString()} — nothing is removed
+              {counts.duplicate.toLocaleString()} · Risky {counts.risky.toLocaleString()} · Unverified {counts.unverified.toLocaleString()} — nothing is removed
               unless you choose to.
             </p>
-            {(counts.duplicate > 0 || counts.risky > 0) && (
+            {(counts.duplicate > 0 || counts.risky > 0 || counts.unverified > 0) && (
               <p className="mt-1 text-[11px] leading-snug text-ink-soft">
-                Press and hold Duplicate or Risky to remove that whole group.
+                Press and hold Duplicate or Risky to remove those groups. Unverified results remain excluded until checked again.
               </p>
             )}
-            {(counts.risky > 0 || quarantineVault.length > 0) && (
+            {(counts.risky > 0 || counts.unverified > 0 || quarantineVault.length > 0) && (
               <div className="mt-2 flex items-center justify-between rounded-xl border border-brand/30 bg-brand-soft p-2.5 text-[11.5px] text-ink">
                 <span className="leading-tight">
-                  <strong>{counts.risky > 0 ? `${counts.risky} Risky` : `${quarantineVault.length} Quarantined`}</strong>: saved safely in Vault to protect your Gmail reputation.
+                  <strong>{counts.risky + counts.unverified > 0 ? `${counts.risky} Risky · ${counts.unverified} Unverified` : `${quarantineVault.length} Quarantined`}</strong>: saved safely in Vault to protect your Gmail reputation.
                 </span>
                 <div className="flex gap-1.5 shrink-0">
                   <button
@@ -6882,7 +6890,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                       type="button"
                       className="mt-2 rounded-full border border-brand/40 bg-card px-3 py-1.5 font-semibold text-brand"
                       onClick={() => {
-                        const riskyEmails = new Set(recipients.filter((r) => r.status === "risky").map((r) => r.email.trim().toLowerCase()));
+                        const riskyEmails = new Set(recipients.filter((r) => (r.status === "risky" || r.status === "unverified")).map((r) => r.email.trim().toLowerCase()));
                         const next = generatedRef.current.find((g) =>
                           !g.sent && !g.handedOff && !g.blocked && g.id >= from && g.id <= to && !riskyEmails.has(g.email.trim().toLowerCase()));
                         switchMode("standard");
@@ -7240,7 +7248,7 @@ function removeCategory(kind: "duplicate" | "risky") {
               <button
                 type="button"
                 onClick={() => {
-                  removeStatuses(["duplicate", "risky"]);
+                  removeStatuses(["duplicate", "risky", "unverified"]);
                   setCleanupHandled(true);
                   setConfirming(null);
                   log("Saved unverified leads to Recipient Quarantine — sending safe contacts with Elite Engine");
