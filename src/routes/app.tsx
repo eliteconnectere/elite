@@ -6563,7 +6563,7 @@ function removeCategory(kind: "duplicate" | "risky") {
           )}
 
           <div className="mt-2.5 animate-fade-in">
-            <div className="flex items-center gap-1 rounded-full border border-line bg-soft p-0.5">
+            <div className="grid grid-cols-2 gap-1 rounded-2xl border border-line bg-soft p-1 sm:grid-cols-4">
               {(
                 [
                   ["valid", counts.valid, ShieldCheck],
@@ -6586,7 +6586,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                       if (press?.consumed()) return;
                       setTab(key);
                     }}
-                    className={`flex flex-1 select-none items-center justify-center gap-1 rounded-full px-1.5 py-1.5 text-[11.5px] font-medium capitalize transition-colors ${
+                    className={`flex min-w-0 select-none items-center justify-center gap-1 rounded-full px-2 py-2 text-[11.5px] font-medium capitalize transition-colors ${
                       tab === key ? "bg-brand text-white" : "text-ink"
                     }`}
                   >
@@ -6641,23 +6641,23 @@ function removeCategory(kind: "duplicate" | "risky") {
               </p>
             )}
             {(counts.risky > 0 || counts.unverified > 0 || quarantineVault.length > 0) && (
-              <div className="mt-2 flex items-center justify-between rounded-xl border border-brand/30 bg-brand-soft p-2.5 text-[11.5px] text-ink">
+              <div className="mt-2 flex min-w-0 flex-col gap-2 rounded-xl border border-brand/30 bg-brand-soft p-2.5 text-[11.5px] text-ink sm:flex-row sm:items-center sm:justify-between">
                 <span className="leading-tight">
                   <strong>{counts.risky + counts.unverified > 0 ? `${counts.risky} Risky · ${counts.unverified} Unverified` : `${quarantineVault.length} Quarantined`}</strong>: saved safely in Vault to protect your Gmail reputation.
                 </span>
-                <div className="flex gap-1.5 shrink-0">
+                <div className="flex w-full min-w-0 flex-wrap gap-1.5 sm:w-auto sm:shrink-0">
                   <button
                     type="button"
                     onClick={() => setVaultOpen(true)}
-                    className="rounded-lg border border-brand/40 bg-white px-2 py-1 text-[11px] font-semibold text-ink hover:bg-brand-soft"
+                    className="min-w-0 flex-1 rounded-lg border border-brand/40 bg-white px-2 py-2 text-[11px] font-semibold text-ink hover:bg-brand-soft sm:flex-none"
                   >
-                    Open Vault
+                    Open Quarantine
                   </button>
                   {counts.risky > 0 && (
                     <button
                       type="button"
                       onClick={sendRiskyViaStandard}
-                      className="rounded-lg bg-brand px-2 py-1 text-[11px] font-semibold text-white hover:bg-brand"
+                      className="min-w-0 flex-1 rounded-lg bg-brand px-2 py-2 text-[11px] font-semibold text-white hover:bg-brand sm:flex-none"
                     >
                       Send Standard
                     </button>
