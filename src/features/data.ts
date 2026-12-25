@@ -1,4 +1,4 @@
-export type Status = "valid" | "duplicate" | "risky";
+export type Status = "valid" | "duplicate" | "risky" | "unverified";
 
 export type WebsiteInsights = {
   status: "inspected" | "unavailable" | "no_website";
