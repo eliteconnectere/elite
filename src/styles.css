@@ -333,6 +333,19 @@ html.night-mode-light > body { position: relative; z-index: 1; }
   }
 }
 
+/* Keep mobile layouts inside the physical viewport; children must be allowed to shrink. */
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+main,
+.card-shell {
+  min-width: 0;
+  max-width: 100%;
+}
+
 :root { --ui-scale: 1; --text-scale: 1; }
 main { zoom: var(--text-scale); }
 .card-shell { padding: calc(0.875rem * var(--ui-scale)); }
