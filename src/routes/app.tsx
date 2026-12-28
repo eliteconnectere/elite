@@ -1789,12 +1789,23 @@ function Workspace() {
     workspaceCampaignInstanceKey: persistentWorkspaceCampaignInstanceKeyRef.current ?? undefined,
     workspaceCampaignId: persistentWorkspaceCampaignIdRef.current ?? undefined,
   };
-    if (!ready || !uid || erasingRef.current) return;
-    const id = window.setTimeout(() => {
-      // Personal workspace data is device-local. Do not read from or write to Supabase.
+    const persistImmediately = () => {
+      // Flush the latest committed workspace snapshot before iOS backgrounds or
+      // discards the page. This keeps validated recipients and their results
+      // available when the owner returns, even if the 300ms debounce has not fired.
       if (!erasingRef.current) saveWorkspace(snapshot, uid);
-    }, 300);
-    return () => window.clearTimeout(id);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") persistImmediately();
+    };
+    const id = window.setTimeout(persistImmediately, 300);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", persistImmediately);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", persistImmediately);
+    };
   }, [
     ready,
     uid,
