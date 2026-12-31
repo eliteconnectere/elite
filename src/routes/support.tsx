@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Mail, MessageSquare, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
-import { normalizeGmailAddress, isValidGmailAddress } from "@/lib/gmail-email";
+const SUPPORT_EMAIL = "eliteconnectere@gmail.com";
 
 const URL = "https://eliteconnectere.site/support";
 const TITLE = "Support · Elite Connectere";
@@ -30,13 +30,19 @@ function SupportPage() {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const normalizedEmail = normalizeGmailAddress(email);
-    if (!name.trim() || !normalizedEmail || !message.trim()) {
+    const senderEmail = email.trim();
+    if (!name.trim() || !senderEmail || !message.trim()) {
       toast.error("Please fill in name, email, and message.");
       return;
     }
-    if (!isValidGmailAddress(normalizedEmail)) { toast.error("Enter a Gmail username or a valid @gmail.com address."); return; }
-    toast.error("The Elite Connectere support inbox has not been configured yet. Please contact support through the app.");
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(senderEmail)) {
+      toast.error("Enter a valid email address.");
+      return;
+    }
+    const subject = encodeURIComponent("Elite Connectere support request");
+    const body = encodeURIComponent(`Name: ${name.trim()}\\nReply email: ${senderEmail}\\n\\n${message.trim()}`);
+    window.location.assign(`mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`);
+    toast.success("Your email app is opening with the support request ready to send.");
   };
 
   return (
@@ -60,7 +66,7 @@ function SupportPage() {
           <p className="flex items-center gap-2 text-[13px] font-semibold text-ink">
             <Mail className="size-4 text-brand" /> Direct email
           </p>
-          <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">Use the inquiry form below to contact the Elite Connectere support team.</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">Email the Elite Connectere support team at <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold text-brand underline">{SUPPORT_EMAIL}</a>. The inquiry form prepares an email in your device’s mail app so you can review and send it.</p>
         </div>
 
         <form onSubmit={submit} className="mt-6 space-y-3 rounded-2xl border border-line bg-card p-4">
@@ -77,8 +83,8 @@ function SupportPage() {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            onBlur={() => setEmail((value) => normalizeGmailAddress(value))}
-            placeholder="Your Gmail username or address"
+            onBlur={() => setEmail((value) => value.trim())}
+            placeholder="Your email address"
             className="w-full rounded-xl border border-line px-3 py-2.5 text-[13px] outline-none focus:border-ink/30"
           />
           <textarea
@@ -95,7 +101,7 @@ function SupportPage() {
             Send inquiry
           </button>
           <p className="text-center text-[11px] text-ink-soft">
-            Your inquiry is validated. The support inbox will be enabled soon.
+            Review and send the prepared message from your email app. No message is sent automatically.
           </p>
         </form>
 
