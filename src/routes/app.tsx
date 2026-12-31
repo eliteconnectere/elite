@@ -660,6 +660,10 @@ function Workspace() {
   }
   const [tplA, setTplA] = useState(TEMPLATE_A);
   const [tplB, setTplB] = useState(TEMPLATE_B);
+  const [tplC, setTplC] = useState(TEMPLATE_A);
+  const [tplD, setTplD] = useState(TEMPLATE_A);
+  const [tplE, setTplE] = useState(TEMPLATE_A);
+  const [templateCount, setTemplateCount] = useState(2);
 
   const [generated, setGenerated] = useState<Generated[]>([]);
   const [firstMessageReviewOpen, setFirstMessageReviewOpen] = useState(false);
@@ -1535,6 +1539,10 @@ function Workspace() {
         setTwoWay(rotationOptIn && snapshot.twoWay === true);
         if (snapshot.tplA) setTplA(snapshot.tplA);
         if (snapshot.tplB) setTplB(snapshot.tplB);
+        if (snapshot.tplC) setTplC(snapshot.tplC);
+        if (snapshot.tplD) setTplD(snapshot.tplD);
+        if (snapshot.tplE) setTplE(snapshot.tplE);
+        setTemplateCount(Math.min(5, Math.max(2, Number(snapshot.templateCount) || 2)));
         if (Array.isArray(snapshot.generated)) {
           generatedRef.current = snapshot.generated;
           setGenerated(snapshot.generated);
@@ -1770,6 +1778,10 @@ function Workspace() {
       twoWay,
       tplA,
       tplB,
+      tplC,
+      tplD,
+      tplE,
+      templateCount,
       generated,
       genTab,
   delay,
@@ -1807,6 +1819,10 @@ function Workspace() {
     twoWay,
     tplA,
     tplB,
+    tplC,
+    tplD,
+    tplE,
+    templateCount,
     generated,
     genTab,
     delay,
@@ -2044,9 +2060,11 @@ function Workspace() {
   const displayedPendingCount = cloudCampaignCounts ? cloudCampaignCounts.pending : pending;
 
   function buildGenerated(list: Recipient[]) {
-    const hasA = Boolean(tplA.body.trim());
-    const hasB = Boolean(tplB.body.trim());
-    const useRotation = mode !== "group" && twoWay && hasA && hasB;
+    const templates = [tplA, tplB, tplC, tplD, tplE].slice(0, templateCount);
+    const availableTemplates = templates
+      .map((template, index) => ({ template, slot: ["A", "B", "C", "D", "E"][index]! }))
+      .filter(({ template }) => Boolean(template.body.trim()));
+    const useRotation = mode !== "group" && twoWay && availableTemplates.length > 1;
     const fillGroup = (value: string) => value
       // Multi-Recipient mode sends one identical message to the whole audience. Resolve
       // legacy merge tags to neutral copy instead of exposing raw placeholders.
@@ -2054,8 +2072,11 @@ function Workspace() {
       .replace(/\{\{\s*company\s*\}\}|\{\s*company\s*\}/gi, "your organisation")
       .replace(/\{\{\s*website\s*\}\}|\{\s*website\s*\}/gi, "");
     return list.map((r, i) => {
-      const slot: "A" | "B" = useRotation ? (i % 2 === 1 ? "B" : "A") : (twoWay && !hasA && hasB ? "B" : "A");
-      const tpl = slot === "B" ? tplB : tplA;
+      const selected = useRotation
+        ? availableTemplates[i % availableTemplates.length]!
+        : availableTemplates[0] ?? { template: tplA, slot: "A" };
+      const slot = selected.slot as Generated["template"];
+      const tpl = selected.template;
       const complete = Boolean(tpl.body.trim());
       return {
         id: i + 1,
@@ -2160,8 +2181,9 @@ function Workspace() {
     // Website inspection is intentionally triggered ONLY by the literal {website}
     // merge tag in a campaign template. Validation by itself never visits websites.
     const websiteTagPattern = /\{\{\s*website\s*\}\}|\{\s*website\s*\}/i;
-    const websiteTriggerPresent = [tplA.subject, tplA.body, tplB.subject, tplB.body]
-      .some((value) => websiteTagPattern.test(value));
+    const websiteTriggerPresent = [tplA, tplB, tplC, tplD, tplE]
+      .slice(0, templateCount)
+      .some((template) => websiteTagPattern.test(template.subject) || websiteTagPattern.test(template.body));
     if (websiteTriggerPresent) {
       const inspectable = list.filter((recipient) => recipient.status === "valid");
       if (inspectable.length) {
@@ -2371,6 +2393,10 @@ function Workspace() {
     // subject/body text behind, so a fresh campaign inherited stale content.
     setTplA({ subject: "", body: "" });
     setTplB({ subject: "", body: "" });
+    setTplC({ subject: "", body: "" });
+    setTplD({ subject: "", body: "" });
+    setTplE({ subject: "", body: "" });
+    setTemplateCount(2);
     updateTwoWayRotation(false);
     setFrom(1);
     setTo(1000);
@@ -6673,19 +6699,31 @@ function removeCategory(kind: "duplicate" | "risky") {
           <div className="rounded-[14px] border border-line bg-soft p-3">
             <div className="flex items-start justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-                <Shuffle className="size-4 text-brand" /> 2-Way Generation
+                <Shuffle className="size-4 text-brand" /> {templateCount > 2 ? `${templateCount}-Template Rotation` : "2-Way Generation"}
               </h3>
-              {mode === "group" ? <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold text-ink-soft">ONE SHARED MESSAGE</span> : <Toggle on={twoWay} onClick={() => setTwoWay((v) => !v)} />}
+              {mode === "group" ? <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold text-ink-soft">ONE SHARED MESSAGE</span> : <Toggle on={twoWay} onClick={() => updateTwoWayRotation(!twoWay)} />}
             </div>
             <p className="mt-1.5 text-[11.5px] leading-snug text-ink-soft">
               {mode === "group"
                 ? "Multi-Recipient messages use one identical subject and body for every recipient. Per-recipient name/company substitutions and 2-way rotation are not applied."
-                : "Alternate between two messages so every other email carries a different subject and body — helps avoid repetitive-content flags."}
+                : `Alternate across ${templateCount} saved templates in order. Add up to five; each recipient gets the next complete message.`}
             </p>
           </div>
 
           <TemplateEditor title="Template A" value={tplA} onChange={setTplA} rotating={twoWay && mode !== "group"} />
-          {twoWay && mode !== "group" && <TemplateEditor title="Template B" value={tplB} onChange={setTplB} rotating />}
+          {twoWay && mode !== "group" && <>
+            <TemplateEditor title="Template B" value={tplB} onChange={setTplB} rotating />
+            {templateCount >= 3 && <TemplateEditor title="Template C" value={tplC} onChange={setTplC} rotating />}
+            {templateCount >= 4 && <TemplateEditor title="Template D" value={tplD} onChange={setTplD} rotating />}
+            {templateCount >= 5 && <TemplateEditor title="Template E" value={tplE} onChange={setTplE} rotating />}
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-ink-soft">{templateCount} of 5 templates active</span>
+              <div className="flex items-center gap-2">
+                {templateCount > 2 && <button type="button" onClick={() => setTemplateCount((count) => Math.max(2, count - 1))} className="rounded-lg border border-line px-3 py-2 text-[11.5px] font-semibold text-ink-soft">Remove last</button>}
+                {templateCount < 5 && <button type="button" onClick={() => setTemplateCount((count) => Math.min(5, count + 1))} className="inline-flex items-center gap-1.5 rounded-lg border border-brand/30 bg-brand/5 px-3 py-2 text-[11.5px] font-semibold text-brand"><Plus className="size-3.5" /> Add template</button>}
+              </div>
+            </div>
+          </>}
         </Card>
 
         {/* elite-only: profiles + execute */}
