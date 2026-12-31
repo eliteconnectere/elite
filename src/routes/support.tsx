@@ -62,6 +62,18 @@ function SupportPage() {
           Questions about Elite Engine, Rex AI, cloud Background Worker campaigns, billing, or connection sharing? Reach us below.
         </p>
 
+        <section className="mt-6 rounded-2xl border border-line bg-card p-4">
+          <h2 className="text-[15px] font-bold text-ink">Get help faster</h2>
+          <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
+            Tell us which part of Elite Connectere you were using, what you expected to happen, and what happened instead.
+            Include the page name, approximate time, device/browser, and the exact error message if one appeared.
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-[12px] leading-relaxed text-ink-soft">
+            <li>For Gmail connection issues, tell us whether Google sign-in completed and which connection status the workspace displayed.</li>
+            <li>For list validation or campaign issues, include the campaign status and approximate recipient count—not the recipient addresses.</li>
+            <li>For billing or account access, describe the screen and transaction status without sending passwords, verification codes, OAuth tokens, or card details.</li>
+          </ul>
+        </section>
         <div className="mt-6 rounded-2xl border border-line bg-card p-4">
           <p className="flex items-center gap-2 text-[13px] font-semibold text-ink">
             <Mail className="size-4 text-brand" /> Direct email
