@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { GOOGLE_REVIEW_MODE } from "@/lib/reviewMode";
 import { REVIEW_HEAD, ReviewLearnMore } from "@/features/review/ReviewPages";
 
-const URL = "https://d-mailer.vercel.app/learn-more";
+const URL = "https://eliteconnectere.site/learn-more";
 const TITLE = GOOGLE_REVIEW_MODE
   ? REVIEW_HEAD.learn.title
   : "Elite Connectere Learn More — App guide, safety & rules";
@@ -20,9 +20,9 @@ export const Route = createFileRoute("/learn-more")({
       { property: "og:description", content: DESC },
       { property: "og:url", content: URL },
       { property: "og:type", content: "article" },
-      { property: "og:image", content: "https://d-mailer.vercel.app/icon-512.png" },
+      { property: "og:image", content: "https://eliteconnectere.site/icon-512.png" },
       { name: "twitter:card", content: "summary" },
-      { name: "twitter:image", content: "https://d-mailer.vercel.app/icon-512.png" },
+      { name: "twitter:image", content: "https://eliteconnectere.site/icon-512.png" },
     ],
     links: [{ rel: "canonical", href: URL }],
   }),
@@ -95,7 +95,7 @@ const ABOUT_APP: GuideSection[] = [
     summary: "Understand browser sign-ins, authorised Elite Engine senders, and your main Elite Connectere login before changing anything.",
     content: [
       "There are three separate layers: (1) Google accounts signed in or remembered by a browser; (2) Gmail sender profiles you have authorised inside Elite Engine; and (3) your main Elite Connectere login. An action affecting one layer does not automatically affect the other two.",
-      "Our recommended approach is to install Brave and use it specifically for Elite Connectere. Download Brave from its official website: https://brave.com/download/. Open Brave, visit https://d-mailer.vercel.app, sign in with your existing Elite Connectere login, then choose Connect Gmail / Add more and authorise the Gmail address you want to add. You can also use another trusted browser. A separate browser has its own cookies and website sessions, so using Brave does not automatically sign you into Chrome or Safari, and signing out in Brave does not sign you out of those other browsers.",
+      "Our recommended approach is to install Brave and use it specifically for Elite Connectere. Download Brave from its official website: https://brave.com/download/. Open Brave, visit https://eliteconnectere.site, sign in with your existing Elite Connectere login, then choose Connect Gmail / Add more and authorise the Gmail address you want to add. You can also use another trusted browser. A separate browser has its own cookies and website sessions, so using Brave does not automatically sign you into Chrome or Safari, and signing out in Brave does not sign you out of those other browsers.",
       "When you connect a Gmail using Connect with Google, Google asks you to approve access and Elite Connectere receives an OAuth authorisation for the sending profile. The saved sender is associated with your Elite Connectere account; it does not depend on keeping the Google account signed into an open browser tab. Signing out of Google in a browser does not, by itself, delete the saved Elite Engine sender. If the authorisation is revoked, expires, or becomes unusable, Elite Engine may ask you to reconnect it.",
       "Step-by-step consent: tap Connect with Google in Elite Engine; select the exact Gmail account; read the Google consent screen; approve the Gmail sending permission that is shown. Google may show a checkbox or simply an Allow / Continue button, depending on the permission screen. If you decline, close the screen, or do not grant the required sending permission, the connection may be cancelled or the sender may be connected without sending access. Return to Elite Connectere and confirm the profile status before preparing a live campaign. Never treat selecting the Google account alone as proof that sending access was approved.",
       "Google's account chooser uses the sign-in session and cookies in the browser where you start the connection. If it keeps showing the wrong Gmail, choose Use another account and enter the exact address you intend to connect. Check the address on Google's permission screen before approving. When many accounts have been used in one browser, switching can become confusing or the chooser may reuse a previous session. The exact behaviour varies; Google does not publish a universal fixed 10-account limit that applies to every browser and situation.",
