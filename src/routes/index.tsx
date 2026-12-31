@@ -22,7 +22,7 @@ import {
 const URL = "https://eliteconnectere.site/";
 const TITLE = GOOGLE_REVIEW_MODE ? REVIEW_HEAD.home.title : "Elite Connectere — AI-Powered Campaign Workspace with Rex";
 const DESC = GOOGLE_REVIEW_MODE ? REVIEW_HEAD.home.desc :
-  "Elite Connectere is an AI-powered outreach workspace with Rex, an AI Workspace Agent designed to reason, create, and operate connected app features with approval for consequential actions.";
+  "AI-powered email campaign workspace to validate recipient lists, personalise messages and manage Gmail delivery with Rex AI.";
 
 export const Route = createFileRoute("/")({
   head: () => ({
