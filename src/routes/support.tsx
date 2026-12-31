@@ -52,7 +52,7 @@ function SupportPage() {
           <Link to="/" className="inline-flex items-center gap-1 text-sm font-semibold text-brand hover:underline">
             <ArrowLeft className="size-4" /> Home
           </Link>
-          <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">Support</span>
+          <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-ink">Support</span>
         </div>
       </header>
 
@@ -123,7 +123,7 @@ function SupportPage() {
             <ul className="mt-2 space-y-1.5 font-semibold text-ink">
               <li><Link to="/" className="hover:text-brand">Homepage</Link></li>
               <li><Link to="/rex" className="hover:text-brand">Rex AI & campaign guide</Link></li>
-              <li><Link to="/learn-more" className="hover:text-brand">Learn more</Link></li>
+              <li><Link to="/learn-more" className="hover:text-brand">Full product guide, safety and rules</Link></li>
               <li><Link to="/learn-more" hash="cloud-background-worker" className="hover:text-brand">Cloud Background Worker</Link></li>
               <li><Link to="/support" className="hover:text-brand">Support</Link></li>
             </ul>
