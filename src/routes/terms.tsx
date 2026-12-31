@@ -4,9 +4,9 @@ import { REVIEW_HEAD, ReviewTerms } from "@/features/review/ReviewPages";
 
 export const Route = createFileRoute("/terms")({
   head: () => ({
-    links: [{ rel: "canonical", href: "https://d-mailer.vercel.app/terms" }],
+    links: [{ rel: "canonical", href: "https://eliteconnectere.site/terms" }],
     meta: [
-      { property: "og:url", content: "https://d-mailer.vercel.app/terms" },
+      { property: "og:url", content: "https://eliteconnectere.site/terms" },
       { title: "Terms of Service · Elite Connectere" },
       {
         name: "description",
