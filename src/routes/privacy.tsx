@@ -596,7 +596,7 @@ function Privacy() {
           <nav className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2">
             <Link to="/" className="underline underline-offset-2">Homepage</Link>
             <Link to="/rex" className="underline underline-offset-2">Meet Rex AI</Link>
-            <Link to="/learn-more" className="underline underline-offset-2">Learn more</Link>
+            <Link to="/learn-more" className="underline underline-offset-2">Read the Elite Connectere product and safety guide</Link>
             <Link to="/privacy" className="underline underline-offset-2">Privacy Policy</Link>
             <Link to="/terms" className="underline underline-offset-2">Terms of Service</Link>
             <Link to="/support" className="underline underline-offset-2">Support</Link>
