@@ -4,9 +4,9 @@ import { REVIEW_HEAD, ReviewPrivacy } from "@/features/review/ReviewPages";
 
 export const Route = createFileRoute("/privacy")({
   head: () => ({
-    links: [{ rel: "canonical", href: "https://d-mailer.vercel.app/privacy" }],
+    links: [{ rel: "canonical", href: "https://eliteconnectere.site/privacy" }],
     meta: [
-      { property: "og:url", content: "https://d-mailer.vercel.app/privacy" },
+      { property: "og:url", content: "https://eliteconnectere.site/privacy" },
       { title: "Privacy Policy · Elite Connectere" },
       {
         name: "description",
