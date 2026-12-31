@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { GOOGLE_REVIEW_MODE } from "@/lib/reviewMode";
 import { REVIEW_HEAD, ReviewLanding } from "@/features/review/ReviewPages";
 import { getWorkspaceDisplaySession } from "@/features/workspace/offline-session";
