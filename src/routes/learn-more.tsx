@@ -9,7 +9,7 @@ const TITLE = GOOGLE_REVIEW_MODE
   : "Elite Connectere Learn More — App guide, safety & rules";
 const DESC = GOOGLE_REVIEW_MODE
   ? REVIEW_HEAD.learn.desc
-  : "Explore Elite Connectere and Rex, the AI Workspace Agent designed to reason, create, and operate connected workspace features with user approval for consequential actions.";
+  : "Explore Elite Connectere’s campaign workflow, Rex AI, account safety rules and Cloud Background Worker guidance.";
 
 export const Route = createFileRoute("/learn-more")({
   head: () => ({
