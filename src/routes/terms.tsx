@@ -354,7 +354,7 @@ function Terms() {
           </p>
           <p>
             <Link to="/support" className="font-semibold text-brand underline">
-              d-mailer.vercel.app/support
+              Elite Connectere Support
             </Link>
           </p>
           <p className="text-[12px]">
