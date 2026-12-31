@@ -30,7 +30,7 @@ export type Generated = {
   /** Website candidate used to resolve the {website} merge tag. */
   website?: string;
   websiteInsights?: WebsiteInsights | undefined;
-  template: "A" | "B";
+  template: "A" | "B" | "C" | "D" | "E";
   subject: string;
   body: string;
   sent: boolean;
