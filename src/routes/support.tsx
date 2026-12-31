@@ -35,12 +35,12 @@ function SupportPage() {
       toast.error("Please fill in name, email, and message.");
       return;
     }
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(senderEmail)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(senderEmail)) {
       toast.error("Enter a valid email address.");
       return;
     }
     const subject = encodeURIComponent("Elite Connectere support request");
-    const body = encodeURIComponent(`Name: ${name.trim()}\\nReply email: ${senderEmail}\\n\\n${message.trim()}`);
+    const body = encodeURIComponent(`Name: ${name.trim()}\nReply email: ${senderEmail}\n\n${message.trim()}`);
     window.location.assign(`mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`);
     toast.success("Your email app is opening with the support request ready to send.");
   };
