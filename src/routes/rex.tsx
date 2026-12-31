@@ -11,9 +11,9 @@ export const Route = createFileRoute("/rex")({
       },
       { property: "og:title", content: "Rex AI — Elite Connectere" },
       { property: "og:description", content: "Rex AI helps you work across Elite Connectere. The Background Worker executes eligible campaigns in the cloud." },
-      { property: "og:url", content: "https://d-mailer.vercel.app/rex" },
+      { property: "og:url", content: "https://eliteconnectere.site/rex" },
     ],
-    links: [{ rel: "canonical", href: "https://d-mailer.vercel.app/rex" }],
+    links: [{ rel: "canonical", href: "https://eliteconnectere.site/rex" }],
   }),
   component: RexAgentPage,
 });
