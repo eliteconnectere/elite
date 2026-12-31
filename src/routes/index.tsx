@@ -2,7 +2,6 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { GOOGLE_REVIEW_MODE } from "@/lib/reviewMode";
 import { REVIEW_HEAD, ReviewLanding } from "@/features/review/ReviewPages";
-import { getWorkspaceDisplaySession } from "@/features/workspace/offline-session";
 import {
   Mail,
   Globe,
@@ -71,11 +70,13 @@ function HomeEntry() {
 
   useEffect(() => {
     let cancelled = false;
-    void getWorkspaceDisplaySession().then((session) => {
-      if (!cancelled && session) {
-        void navigate({ to: "/app" });
-      }
-    }).catch(() => {
+    void import("@/features/workspace/offline-session")
+      .then(({ getWorkspaceDisplaySession }) => getWorkspaceDisplaySession())
+      .then((session) => {
+        if (!cancelled && session) {
+          void navigate({ to: "/app" });
+        }
+      }).catch(() => {
       // A public landing page remains available when session storage is unavailable.
     });
     return () => {
