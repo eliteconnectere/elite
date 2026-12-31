@@ -255,7 +255,7 @@ function Landing() {
             <p className="mt-1 space-x-2 font-medium text-ink">
               <Link to="/">Home</Link>
               <Link to="/rex">Meet Rex AI</Link>
-              <Link to="/learn-more">Learn more</Link>
+              <Link to="/learn-more">Full product guide</Link>
               <Link to="/support">Support</Link>
             </p>
           </div>
