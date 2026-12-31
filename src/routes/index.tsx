@@ -68,34 +68,24 @@ const STEPS = [
 /** If already signed in, open workspace — homepage is only for logged-out / after logout. */
 function HomeEntry() {
   const navigate = useNavigate();
-  const [ready, setReady] = useState(false);
-  const [authed, setAuthed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     void getWorkspaceDisplaySession().then((session) => {
-      if (cancelled) return;
-      if (session) {
-        setAuthed(true);
+      if (!cancelled && session) {
         void navigate({ to: "/app" });
-      } else {
-        setReady(true);
       }
     }).catch(() => {
-      if (!cancelled) setReady(true);
+      // A public landing page remains available when session storage is unavailable.
     });
     return () => {
       cancelled = true;
     };
   }, [navigate]);
 
-  if (authed || !ready) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-[13px] text-ink-soft">
-        Opening workspace…
-      </div>
-    );
-  }
+  // Render the public landing content on the server as well as the client.
+  // Authenticated visitors are redirected after hydration; crawlers and first-time
+  // visitors receive meaningful HTML instead of an empty "Opening workspace…" shell.
   return <Landing />;
 }
 
