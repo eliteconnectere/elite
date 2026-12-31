@@ -443,6 +443,7 @@ function TemplateEditor({
 }) {
   type SavedSnippet = { id: string; title?: string; subject?: string; body?: string; category?: string; tag?: string };
   const [savedSnippets, setSavedSnippets] = useState<SavedSnippet[]>([]);
+  const [selectedSnippetId, setSelectedSnippetId] = useState("");
 
   useEffect(() => {
     const refresh = () => {
@@ -495,6 +496,24 @@ function TemplateEditor({
             {c}
           </Chip>
         ))}
+        {savedSnippets.length > 0 && (
+          <select
+            aria-label={`Load a saved snippet into ${title}`}
+            value={selectedSnippetId}
+            onChange={(event) => {
+              const id = event.target.value;
+              setSelectedSnippetId(id);
+              const snippet = savedSnippets.find((item) => item.id === id);
+              if (snippet) onChange({ subject: snippet.subject ?? "", body: snippet.body ?? "" });
+            }}
+            className="max-w-full rounded-full border border-line bg-white px-2.5 py-1.5 text-[11px] text-ink"
+          >
+            <option value="">Load saved snippet…</option>
+            {savedSnippets.map((snippet) => (
+              <option key={snippet.id} value={snippet.id}>{snippet.title || snippet.tag || "Saved snippet"}</option>
+            ))}
+          </select>
+        )}
         <span className="ml-auto text-[11px] text-ink-soft">{value.subject.length}/200</span>
       </div>
 
