@@ -2202,8 +2202,10 @@ function Workspace() {
     // Website inspection is intentionally triggered ONLY by the literal {website}
     // merge tag in a campaign template. Validation by itself never visits websites.
     const websiteTagPattern = /\{\{\s*website\s*\}\}|\{\s*website\s*\}/i;
-    const websiteTriggerPresent = [tplA, tplB, tplC, tplD, tplE]
-      .slice(0, templateCount)
+    const templatesUsedForGeneration = twoWay && mode !== "group"
+      ? [tplA, tplB, tplC, tplD, tplE].slice(0, templateCount)
+      : [tplA];
+    const websiteTriggerPresent = templatesUsedForGeneration
       .some((template) => websiteTagPattern.test(template.subject) || websiteTagPattern.test(template.body));
     if (websiteTriggerPresent) {
       const inspectable = list.filter((recipient) => recipient.status === "valid");
