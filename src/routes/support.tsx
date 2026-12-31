@@ -4,7 +4,7 @@ import { Mail, MessageSquare, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { normalizeGmailAddress, isValidGmailAddress } from "@/lib/gmail-email";
 
-const URL = "https://d-mailer.vercel.app/support";
+const URL = "https://eliteconnectere.site/support";
 const TITLE = "Support · Elite Connectere";
 const DESC = "Contact Elite Connectere support for help with Rex AI, cloud Background Worker campaigns, billing, privacy, or shared access.";
 
