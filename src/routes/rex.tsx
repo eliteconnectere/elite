@@ -25,7 +25,7 @@ function RexAgentPage() {
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
           <Link to="/" className="text-sm font-semibold text-brand">Elite Connectere</Link>
           <nav className="flex flex-wrap gap-3 text-[12px] font-semibold text-ink-soft">
-            <Link to="/learn-more" className="hover:text-brand">Learn more</Link>
+            <Link to="/learn-more" className="hover:text-brand">Full product and safety guide</Link>
             <Link to="/privacy" className="hover:text-brand">Privacy</Link>
             <Link to="/terms" className="hover:text-brand">Terms</Link>
             <Link to="/auth" className="text-brand">Sign in</Link>
