@@ -7,7 +7,8 @@ export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
       { title: "Reset password · Elite Connectere" },
-      { name: "description", content: "Set a new password for your Elite Connectere Master Login." },
+      { name: "description", content: "Reset your Elite Connectere password securely using the password-reset link sent to your registered email address." },
+      { name: "robots", content: "noindex,follow" },
       { property: "og:title", content: "Reset password · Elite Connectere" },
       { property: "og:description", content: "Set a new password for your Master Login." },
       { property: "og:type", content: "website" },
