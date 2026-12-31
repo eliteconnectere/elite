@@ -2074,7 +2074,9 @@ function Workspace() {
     return list.map((r, i) => {
       const selected = useRotation
         ? availableTemplates[i % availableTemplates.length]!
-        : availableTemplates[0] ?? { template: tplA, slot: "A" };
+        : (mode !== "group" && twoWay && availableTemplates.length === 1
+          ? availableTemplates[0]!
+          : { template: tplA, slot: "A" });
       const slot = selected.slot as Generated["template"];
       const tpl = selected.template;
       const complete = Boolean(tpl.body.trim());
@@ -3177,9 +3179,8 @@ function removeCategory(kind: "duplicate" | "risky") {
       return true;
     });
     if (pending.length === 0) {
-      const hasA = Boolean(tplA.body.trim());
-      const hasB = Boolean(tplB.body.trim());
-      if (!hasA && !hasB) throw new Error("No campaign message is ready. Add a message body to Template A or Template B. The subject is optional.");
+      const activeTemplates = twoWay && mode !== "group" ? [tplA, tplB, tplC, tplD, tplE].slice(0, templateCount) : [tplA];
+      if (!activeTemplates.some((template) => Boolean(template.body.trim()))) throw new Error("No campaign message is ready. Add a message body to Template A. The subject is optional.");
       throw new Error("There are no unsent, safe recipients with a complete message in the selected range.");
     }
     const firstPending = pending[0];
@@ -6699,14 +6700,16 @@ function removeCategory(kind: "duplicate" | "risky") {
           <div className="rounded-[14px] border border-line bg-soft p-3">
             <div className="flex items-start justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-                <Shuffle className="size-4 text-brand" /> {templateCount > 2 ? `${templateCount}-Template Rotation` : "2-Way Generation"}
+                <Shuffle className="size-4 text-brand" /> {twoWay && templateCount > 2 ? `${templateCount}-Template Rotation` : "2-Way Generation"}
               </h3>
               {mode === "group" ? <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold text-ink-soft">ONE SHARED MESSAGE</span> : <Toggle on={twoWay} onClick={() => updateTwoWayRotation(!twoWay)} />}
             </div>
             <p className="mt-1.5 text-[11.5px] leading-snug text-ink-soft">
               {mode === "group"
                 ? "Multi-Recipient messages use one identical subject and body for every recipient. Per-recipient name/company substitutions and 2-way rotation are not applied."
-                : `Alternate across ${templateCount} saved templates in order. Add up to five; each recipient gets the next complete message.`}
+                : twoWay
+                  ? `Alternate across ${templateCount} saved templates in order. Add up to five; each recipient gets the next complete message.`
+                  : "Turn on rotation to alternate between two or more message templates. Your saved drafts stay here when rotation is off."}
             </p>
           </div>
 
@@ -8634,6 +8637,11 @@ onExecuteCurrentCampaign={async () => {
               snapshot.templates = {
                 templateA: { subject: tplA.subject.slice(0, 200), body: tplA.body.slice(0, 2_000) },
                 templateB: { subject: tplB.subject.slice(0, 200), body: tplB.body.slice(0, 2_000) },
+                templateC: { subject: tplC.subject.slice(0, 200), body: tplC.body.slice(0, 2_000) },
+                templateD: { subject: tplD.subject.slice(0, 200), body: tplD.body.slice(0, 2_000) },
+                templateE: { subject: tplE.subject.slice(0, 200), body: tplE.body.slice(0, 2_000) },
+                activeTemplateCount: templateCount,
+                rotationEnabled: twoWay,
               };
               snapshot.generatedMessages = generated.slice(0, 8).map(({ email, name, company, website, template, subject, body, sent }) => ({ email, name, company, website: website ?? "", template, subject: subject.slice(0, 200), body: body.slice(0, 1_000), sent }));
               snapshot.generatedMessagesTruncated = generated.length > 8;
@@ -8690,6 +8698,11 @@ onExecuteCurrentCampaign={async () => {
               recipients: recipients.slice(0, 100).map(({ email, name, company, website, websiteInsights, status, reason }) => ({ email, name, company, website: website ?? "", websiteInsights: websiteInsights ?? null, status, reason })),
               templateA: { subject: tplA.subject, body: tplA.body },
               templateB: { subject: tplB.subject, body: tplB.body },
+              templateC: { subject: tplC.subject, body: tplC.body },
+              templateD: { subject: tplD.subject, body: tplD.body },
+              templateE: { subject: tplE.subject, body: tplE.body },
+              activeTemplateCount: templateCount,
+              rotationEnabled: twoWay,
               generatedCount: generated.length,
               generatedMessages: generated.slice(0, 100).map(({ email, name, company, website, websiteInsights, template, subject, body, sent }) => ({ email, name, company, website: website ?? "", websiteInsights: websiteInsights ?? null, template, subject, body, sent })),
               campaignSentCount: sentCount,
