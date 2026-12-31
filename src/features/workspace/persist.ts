@@ -88,6 +88,10 @@ export type WorkspaceSnapshot = {
   twoWay: boolean;
   tplA: { subject: string; body: string };
   tplB: { subject: string; body: string };
+  tplC?: { subject: string; body: string };
+  tplD?: { subject: string; body: string };
+  tplE?: { subject: string; body: string };
+  templateCount?: number;
   generated: Generated[];
   genTab: string;
   delay: number;
