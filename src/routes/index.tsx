@@ -5,9 +5,6 @@ import { REVIEW_HEAD, ReviewLanding } from "@/features/review/ReviewPages";
 import {
   Mail,
   Globe,
-  Youtube,
-  Facebook,
-  Send,
   ShieldCheck,
   ListChecks,
   BadgeCheck,
@@ -243,16 +240,12 @@ function Landing() {
       <footer className="mx-auto max-w-xl border-t border-line px-4 py-3.5 text-center">
         <p className="text-[12px] text-ink-soft">Elite Connectere · AI-powered campaign workspace with Rex</p>
         <p className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[12px] font-medium text-ink">
-          <a href="https://eliteconnectere.site" className="inline-flex items-center gap-1" aria-label="Elite Connectere website"><Globe className="size-3.5 text-brand" /> Website</a>
-          <a href="https://www.youtube.com/@Elite Connectere" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1" aria-label="Elite Connectere on YouTube"><Youtube className="size-3.5 text-brand" /> YouTube</a>
-          
-          <a href="https://www.facebook.com/Elite Connectere" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1" aria-label="Elite Connectere on Facebook"><Facebook className="size-3.5 text-brand" /> Facebook</a>
-          <a href="https://t.me/Elite Connectere" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1" aria-label="Elite Connectere on Telegram"><Send className="size-3.5 text-brand" /> Telegram</a>
+<a href="https://eliteconnectere.site" className="inline-flex min-h-10 items-center gap-1 px-2" aria-label="Elite Connectere website"><Globe className="size-3.5 text-brand" /> Website</a>
         </p>
         <div className="mt-3 grid gap-3 text-left text-[11.5px] sm:grid-cols-3">
           <div>
             <p className="font-bold uppercase tracking-wider text-ink-soft">Public & info</p>
-            <p className="mt-1 space-x-2 font-medium text-ink">
+            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-2 font-medium text-ink [&_a]:inline-flex [&_a]:min-h-10 [&_a]:items-center [&_a]:py-1">
               <Link to="/">Home</Link>
               <Link to="/rex">Meet Rex AI</Link>
               <Link to="/learn-more">Full product guide</Link>
@@ -261,7 +254,7 @@ function Landing() {
           </div>
           <div>
             <p className="font-bold uppercase tracking-wider text-ink-soft">App & auth</p>
-            <p className="mt-1 space-x-2 font-medium text-ink">
+            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-2 font-medium text-ink [&_a]:inline-flex [&_a]:min-h-10 [&_a]:items-center [&_a]:py-1">
               <Link to="/app">Workspace</Link>
               <Link to="/auth">Sign in</Link>
               <Link to="/reset-password">Password reset</Link>
@@ -269,7 +262,7 @@ function Landing() {
           </div>
           <div>
             <p className="font-bold uppercase tracking-wider text-ink-soft">Legal & compliance</p>
-            <p className="mt-1 space-x-2 font-medium text-ink">
+            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-2 font-medium text-ink [&_a]:inline-flex [&_a]:min-h-10 [&_a]:items-center [&_a]:py-1">
               <Link to="/privacy">Privacy Policy</Link>
               <Link to="/terms">Terms of Service</Link>
               <Link to="/unsubscribe">Unsubscribe</Link>
