@@ -92,3 +92,22 @@ export const removeInboxCleanupAppPassword = createServerFn({ method: "POST" })
     if (error) throw error;
     return { ok: true as const };
   });
+
+export const getInboxCleanupProfileStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { profileId: string }) => ({ profileId: String(input?.profileId ?? "").trim() }))
+  .handler(async ({ data, context }) => {
+    if (!data.profileId) throw new Error("Choose a Gmail profile first.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row, error } = await (supabaseAdmin as any).from("inbox_cleanup_profiles")
+      .select("connection_status,last_checked_at,last_error,checks_today,checks_date")
+      .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId).maybeSingle();
+    if (error) throw error;
+    return row ? {
+      connectionStatus: String(row.connection_status),
+      lastCheckedAt: row.last_checked_at as string | null,
+      lastError: row.last_error as string | null,
+      checksToday: Number(row.checks_today ?? 0),
+      checksDate: row.checks_date as string | null,
+    } : null;
+  });
