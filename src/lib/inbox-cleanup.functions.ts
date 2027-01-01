@@ -12,7 +12,7 @@ export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
     const schedule = input.schedule ?? { activeDays: [1,2,3,4,5], startHour: 9, endHour: 17, dailyStart: 3, dailyIncrease: 2, dailyMaximum: 25, timezone: "UTC" };
     if (!Array.isArray(schedule.activeDays) || !schedule.activeDays.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) throw new Error("Invalid active days.");
     if (![schedule.startHour, schedule.endHour].every((hour) => Number.isInteger(hour) && hour >= 0 && hour <= 23)) throw new Error("Invalid monitoring hours.");
-    if (!/^[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)*$/.test(schedule.timezone)) throw new Error("Invalid time zone.");
+        daily_maximum: data.schedule.dailyMaximum, timezone: data.schedule.timezone, updated_at: new Date().toISOString(),
     return { enabled: input.enabled, profileIds, schedule };
   })
   .handler(async ({ data, context }) => {
@@ -39,7 +39,7 @@ export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
         user_id: context.userId, gmail_profile_id, enabled: true,
         active_days: data.schedule.activeDays, start_hour: data.schedule.startHour, end_hour: data.schedule.endHour,
         daily_start: data.schedule.dailyStart, daily_increase: data.schedule.dailyIncrease,
-    if (!/^[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)*$/.test(schedule.timezone)) throw new Error("Invalid time zone.");
+        daily_maximum: data.schedule.dailyMaximum, timezone: data.schedule.timezone, updated_at: new Date().toISOString(),
       })), { onConflict: "user_id,gmail_profile_id" });
       if (upsertError) throw upsertError;
     } else {
