@@ -165,7 +165,7 @@ function parseFetched(uid: number, folder: string, response: Buffer): Profession
     date: headers["date"] ?? "", messageId: headers["message-id"] ?? "",
     references: headers["references"] ?? "", body, snippet: body.replace(/\s+/g, " ").slice(0, 220),
     unread: !/\\Seen/i.test(flags),
-    isBounce: /mailer-daemon|postmaster|delivery status/i.test(from + " " + subject),
+    isBounce: /mailer-daemon|postmaster|delivery status|multipart\\/report/i.test(from + " " + subject + " " + (headers["content-type"] ?? "")),
   };
 }
 
