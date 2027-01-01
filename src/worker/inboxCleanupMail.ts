@@ -294,7 +294,7 @@ function uidSet(uids: number[]): string {
   return [...new Set(uids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))].join(",");
 }
 
-export async function fetchProfessionalMailbox(email: string, appPassword: string, label: string, search = "") {
+export async function fetchProfessionalMailbox(email: string, appPassword: string, label: string, search = "", offset = 0, limit = 100) {
   const socket = await openTls("imap.gmail.com", 993);
   try {
     await waitFor(socket, (value) => /^\* OK/m.test(value));
@@ -310,14 +310,19 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
     const unseenUids = new Set(parseSearchUids(unseenResponse));
     const total = matchingUids.length;
     const unread = matchingUids.filter((uid) => unseenUids.has(uid)).length;
-    const uids = matchingUids.slice(-30).reverse();
+    const safeOffset = Math.max(0, Math.floor(offset));
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(limit)));
+    const end = Math.max(0, matchingUids.length - safeOffset);
+    const start = Math.max(0, end - safeLimit);
+    const uids = matchingUids.slice(start, end).reverse();
+    const hasMore = start > 0;
     const messages: ProfessionalMail[] = [];
     for (const uid of uids) {
       const response = await imapCommandBytes(socket, `P${String(messages.length + 6).padStart(3, "0")}`, `UID FETCH ${uid} (UID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.8192>)`);
       messages.push(parseFetched(uid, folder, response));
     }
     await imapCommand(socket, "P099", "LOGOUT").catch(() => "");
-    return { folder, messages, total, unread, loaded: messages.length, searchActive: Boolean(search) };
+    return { folder, messages, total, unread, loaded: messages.length, searchActive: Boolean(search), hasMore, nextOffset: safeOffset + messages.length };
   } finally { socket.end(); }
 }
 
