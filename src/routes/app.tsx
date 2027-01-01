@@ -40,6 +40,7 @@ import { getInboxCleanupSettings, syncInboxCleanupProfiles } from "@/lib/inbox-c
 import { recordWorkspaceEvent } from "@/lib/rex.operator.functions";
 import {
   Bell,
+  Inbox,
   Menu,
   Mail,
   Send,
