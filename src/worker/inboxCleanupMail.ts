@@ -305,14 +305,19 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
     await imapCommand(socket, "P003", `EXAMINE ${quote(folder)}`);
     const criteria = search ? `TEXT ${quote(search)}` : "ALL";
     const found = await imapCommand(socket, "P004", `UID SEARCH ${criteria}`);
-    const uids = parseSearchUids(found).slice(-30).reverse();
+    const matchingUids = parseSearchUids(found);
+    const unseenResponse = await imapCommand(socket, "P005", "UID SEARCH UNSEEN");
+    const unseenUids = new Set(parseSearchUids(unseenResponse));
+    const total = matchingUids.length;
+    const unread = matchingUids.filter((uid) => unseenUids.has(uid)).length;
+    const uids = matchingUids.slice(-30).reverse();
     const messages: ProfessionalMail[] = [];
     for (const uid of uids) {
-      const response = await imapCommandBytes(socket, `P${String(messages.length + 5).padStart(3, "0")}`, `UID FETCH ${uid} (UID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.8192>)`);
+      const response = await imapCommandBytes(socket, `P${String(messages.length + 6).padStart(3, "0")}`, `UID FETCH ${uid} (UID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.8192>)`);
       messages.push(parseFetched(uid, folder, response));
     }
     await imapCommand(socket, "P099", "LOGOUT").catch(() => "");
-    return { folder, messages };
+    return { folder, messages, total, unread, loaded: messages.length, searchActive: Boolean(search) };
   } finally { socket.end(); }
 }
 
