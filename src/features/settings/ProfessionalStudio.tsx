@@ -37,7 +37,8 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     setLoading(true); setError("");
     try {
       const result = await listProfessionalMessages({ data: { profileId, folder, query } });
-      setMessages(result.messages);\n      setMailboxStats({ total: result.total, unread: result.unread, loaded: result.loaded, searchActive: result.searchActive });
+      setMessages(result.messages);
+      setMailboxStats({ total: result.total, unread: result.unread, loaded: result.loaded, searchActive: result.searchActive });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Mailbox could not be loaded.");
       setMessages([]);
