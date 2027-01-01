@@ -86,7 +86,17 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     setActionBusy(true); setError(""); setNotice("");
     try {
       const result = await updateProfessionalMessages({ data: { profileId, folder, messageIds: selectedIds, action } });
-      setNotice(action === "emptyTrash" ? `Trash emptied. ${result.updated} messages permanently deleted.` : action === "markAllRead" ? `Marked ${result.updated} messages as read.` : `Updated ${result.updated} message(s).`);
+      if ((action === "emptyTrash" || action === "delete" || action === "trash" || action === "restore") && !result.verified) {
+        setNotice(action === "emptyTrash"
+          ? `Gmail still reports ${result.remaining} message(s) in Trash. The operation was not confirmed as complete.`
+          : `Gmail did not confirm that every selected message was moved or deleted. Please refresh and check the mailbox.`);
+      } else {
+        setNotice(action === "emptyTrash"
+          ? `Gmail confirmed Trash is empty. ${result.updated} message(s) permanently deleted.`
+          : action === "markAllRead"
+            ? `Marked ${result.updated} message(s) as read.`
+            : `Gmail confirmed the mailbox update for ${result.updated} message(s).`);
+      }
       setSelectedIds([]);
       setSelected(null);
       setRefreshKey((value) => value + 1);
