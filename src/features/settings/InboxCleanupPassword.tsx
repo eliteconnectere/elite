@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { getInboxCleanupProfileStatus, saveInboxCleanupAppPassword } from "@/lib/inbox-cleanup.functions";
 
@@ -6,6 +7,7 @@ const GOOGLE_APP_PASSWORDS_URL = "https://myaccount.google.com/apppasswords";
 
 export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profileId: string; email: string; enabled: boolean }) {
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
@@ -69,8 +71,9 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
         </a>
         <label className="block">
           <span className="mb-1.5 block text-[11px] font-semibold text-ink">16-character Google App Password</span>
+          <div className="relative">
           <input
-            type="password"
+            type={showPassword ? "text" : "password"}
             name="google-app-password"
             autoComplete="current-password"
             value={password}
@@ -83,8 +86,12 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
             autoCapitalize="none"
             autoCorrect="off"
             required
-            className="min-h-12 w-full rounded-lg border border-line bg-white px-3 py-2.5 text-[14px] tracking-[0.12em] text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
+            className="min-h-12 w-full rounded-lg border border-line bg-white py-2.5 pl-3 pr-12 text-[14px] tracking-[0.12em] text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
           />
+          <button type="button" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? "Hide Google App Password" : "Show Google App Password"} aria-pressed={showPassword} className="absolute inset-y-0 right-0 grid w-12 place-items-center rounded-r-lg text-ink-soft hover:bg-soft">
+            {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+          </button>
+          </div>
         </label>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[10px] text-ink-soft">{normalizedPassword.length}/16 characters · Paste or type the code; spaces are added automatically.</p>
