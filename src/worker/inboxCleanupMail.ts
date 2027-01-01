@@ -118,8 +118,12 @@ function parseHeaders(raw: string): Record<string, string> {
 
 function decodeMimeText(raw: string, inheritedHeaders: Record<string, string> = {}): string {
   const separator = raw.search(/\r?\n\r?\n/);
-  const hasPartHeaders = separator >= 0;
-  const ownHeaders = hasPartHeaders ? parseHeaders(raw.slice(0, separator)) : {};
+  // Only treat the prefix as MIME headers when it actually begins with
+  // a header field. A top-level text/html body can contain blank lines too;
+  // stripping everything before its first blank line corrupts the message.
+  const prefix = separator >= 0 ? raw.slice(0, separator) : "";
+  const hasPartHeaders = separator >= 0 && /^[A-Za-z0-9-]+:\s*/m.test(prefix) && !/^\s*</.test(raw);
+  const ownHeaders = hasPartHeaders ? parseHeaders(prefix) : {};
   const headers = { ...inheritedHeaders, ...ownHeaders };
   const content = hasPartHeaders ? raw.slice(separator).replace(/^\r?\n\r?\n/, "") : raw;
   const contentType = headers["content-type"] ?? "text/plain; charset=UTF-8";
@@ -200,7 +204,9 @@ function parseFetched(uid: number, folder: string, response: Buffer): Profession
     : literals[1]?.toString("utf8") ?? "";
   const body = decodeMimeText(rawBody, headers).trim();
   const flags = response.toString("latin1").match(/FLAGS \(([^)]*)\)/i)?.[1] ?? "";
-  const from = decodeHeader(headers["from"] ?? "");
+  // Some automated senders omit From but provide Sender or Return-Path.
+  // Prefer the human-facing From value, then fall back to those address fields.
+  const from = decodeHeader(headers["from"] || headers["sender"] || headers["return-path"] || "");
   const subject = decodeHeader(headers["subject"] ?? "(no subject)");
   return {
     uid, folder, from, to: decodeHeader(headers["to"] ?? ""), subject,
