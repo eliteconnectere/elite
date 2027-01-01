@@ -22,7 +22,7 @@ export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const db = supabaseAdmin as any;
-    const selected = data.enabled ? data.profileIds : [];
+    const selected = data.profileIds;
     if (selected.length) {
       const { data: owned, error: ownedError } = await db.from("gmail_profiles")
         .select("id").eq("user_id", context.userId).eq("connector_id", "google_mail").in("id", selected);
@@ -40,7 +40,7 @@ export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
         if (deleteError) throw deleteError;
       }
       const { error: upsertError } = await db.from("inbox_cleanup_profiles").upsert(selected.map((gmail_profile_id) => ({
-        user_id: context.userId, gmail_profile_id, enabled: true,
+        user_id: context.userId, gmail_profile_id, enabled: data.enabled,
         active_days: data.schedule.activeDays, start_hour: data.schedule.startHour, end_hour: data.schedule.endHour,
         daily_start: data.schedule.dailyStart, daily_increase: data.schedule.dailyIncrease,
         daily_maximum: data.schedule.dailyMaximum, timezone: data.schedule.timezone, updated_at: new Date().toISOString(),
