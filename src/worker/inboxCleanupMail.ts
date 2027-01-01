@@ -187,6 +187,41 @@ function decodeHeader(value: string): string {
   });
 }
 
+function makeReadableMessage(value: string): string {
+  let text = value.replace(/^\uFEFF/, "").trim();
+
+  // Some mail servers expose the readable text first and append an HTML MIME
+  // alternative after a boundary, even when the outer headers are incomplete.
+  // In that case, the text before the boundary is the message the user expects.
+  const boundaryAt = text.search(/\r?\n--[^\r\n]+/);
+  if (boundaryAt > 0) {
+    const readablePrefix = text.slice(0, boundaryAt).trim();
+    if (readablePrefix && !/^[-=_A-Za-z0-9]{12,}$/.test(readablePrefix)) {
+      text = readablePrefix;
+    }
+  }
+
+  // Never expose MIME part headers or raw HTML as message prose.
+  text = text
+    .replace(/^Content-(?:Type|Transfer-Encoding|Disposition):[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*/gim, "")
+    .replace(/<!doctype[^>]*>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6])\b[^>]*>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/=\r?\n/g, "")
+    .replace(/=([0-9a-f]{2})/gi, (_match, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_match, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_match, code: string) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return text;
+}
+
 function parseFetched(uid: number, folder: string, response: Buffer): ProfessionalMail {
   const literals = parseLiterals(response);
   // A full BODY[] fetch contains the complete RFC822 message in one literal.
@@ -202,7 +237,8 @@ function parseFetched(uid: number, folder: string, response: Buffer): Profession
   const rawBody = isFullMessage
     ? fullMessage.slice(fullSeparator).replace(/^\r?\n\r?\n/, "")
     : literals[1]?.toString("utf8") ?? "";
-  const body = decodeMimeText(rawBody, headers).trim();
+  const decodedBody = decodeMimeText(rawBody, headers).trim();
+  const body = makeReadableMessage(decodedBody);
   const flags = response.toString("latin1").match(/FLAGS \(([^)]*)\)/i)?.[1] ?? "";
   // Some automated senders omit From but provide Sender or Return-Path.
   // Prefer the human-facing From value, then fall back to those address fields.
