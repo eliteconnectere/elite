@@ -313,7 +313,7 @@ export async function updateProfessionalMailboxMessages(
     await imapCommand(socket, "M001", "LOGIN " + quote(email) + " " + quote(appPassword));
     const listing = await imapCommand(socket, "M002", 'LIST "" "*"');
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
-    const targetLabel = action === "emptyTrash" ? "Trash" : label;
+    const targetLabel = action === "emptyTrash" || action === "delete" ? "Trash" : label;
     const folder = folderFor(targetLabel, folders);
     await imapCommand(socket, "M003", "SELECT " + quote(folder));
     let targets = [...new Set(uids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
