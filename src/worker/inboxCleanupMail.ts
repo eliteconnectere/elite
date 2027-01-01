@@ -116,33 +116,64 @@ function parseHeaders(raw: string): Record<string, string> {
   return result;
 }
 
-function decodeMimeText(raw: string): string {
-  const headEnd = raw.search(/\r?\n\r?\n/);
-  const head = headEnd >= 0 ? raw.slice(0, headEnd) : "";
-  const content = headEnd >= 0 ? raw.slice(headEnd).replace(/^\r?\n\r?\n/, "") : raw;
-  const headers = parseHeaders(head);
-  const contentType = headers["content-type"] ?? "";
-  const encoding = (headers["content-transfer-encoding"] ?? "").toLowerCase();
-  if (/multipart\//i.test(contentType)) {
-    const boundary = contentType.match(/boundary="?([^";]+)"?/i)?.[1];
-    if (boundary) {
-      const parts = content.split("--" + boundary);
-      const plain = parts.find((part) => /content-type:\s*text\/plain/i.test(part));
-      const html = parts.find((part) => /content-type:\s*text\/html/i.test(part));
-      if (plain) return decodeMimeText(plain.replace(/^\r?\n/, "").replace(/\r?\n--?\s*$/, ""));
-      if (html) return decodeMimeText(html.replace(/^\r?\n/, "").replace(/\r?\n--?\s*$/, "").replace(/<[^>]*>/g, " "));
-    }
-  }
-  if (encoding === "base64") {
-    try { return Buffer.from(content.replace(/\s/g, ""), "base64").toString("utf8"); } catch { return content; }
-  }
-  if (encoding === "quoted-printable") {
-    return content.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-  }
-  if (/text\/html/i.test(contentType)) return content.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-  return content;
-}
+function decodeMimeText(raw: string, inheritedHeaders: Record<string, string> = {}): string {
+  const separator = raw.search(/\r?\n\r?\n/);
+  const hasPartHeaders = separator >= 0;
+  const ownHeaders = hasPartHeaders ? parseHeaders(raw.slice(0, separator)) : {};
+  const headers = { ...inheritedHeaders, ...ownHeaders };
+  const content = hasPartHeaders ? raw.slice(separator).replace(/^\r?\n\r?\n/, "") : raw;
+  const contentType = headers["content-type"] ?? "text/plain; charset=UTF-8";
+  const encoding = (headers["content-transfer-encoding"] ?? "").trim().toLowerCase();
+  const charset = contentType.match(/charset="?([^";\s]+)"?/i)?.[1] ?? "utf-8";
 
+  if (/multipart\//i.test(contentType)) {
+    const boundary = contentType.match(/boundary="?([^";\r\n]+)"?/i)?.[1];
+    if (!boundary) return "";
+    const parts = content.split("--" + boundary)
+      .map((part) => part.replace(/^\r?\n/, "").replace(/\r?\n$/, ""))
+      .filter((part) => part && part !== "--");
+    const decoded = parts.map((part) => decodeMimeText(part)).filter((part) => part.trim());
+    // Prefer the human-readable plain-text alternative; use HTML only when no plain part exists.
+    const plainPart = parts.find((part) => /^content-type:\s*text\/plain\b/im.test(part));
+    const htmlPart = parts.find((part) => /^content-type:\s*text\/html\b/im.test(part));
+    if (plainPart) return decodeMimeText(plainPart);
+    if (htmlPart) return decodeMimeText(htmlPart);
+    return decoded[0] ?? "";
+  }
+
+  let decoded = content;
+  if (encoding === "base64") {
+    try { decoded = new TextDecoder(charset).decode(Buffer.from(content.replace(/\s/g, ""), "base64")); }
+    catch { decoded = Buffer.from(content.replace(/\s/g, ""), "base64").toString("utf8"); }
+  } else if (encoding === "quoted-printable") {
+    const normalized = content.replace(/=\r?\n/g, "");
+    const bytes: number[] = [];
+    for (let i = 0; i < normalized.length; i++) {
+      if (normalized[i] === "=" && /^[0-9a-f]{2}$/i.test(normalized.slice(i + 1, i + 3))) {
+        bytes.push(parseInt(normalized.slice(i + 1, i + 3), 16)); i += 2;
+      } else {
+        const encoded = Buffer.from(normalized[i]!, "utf8");
+        bytes.push(...encoded);
+      }
+    }
+    try { decoded = new TextDecoder(charset).decode(Uint8Array.from(bytes)); }
+    catch { decoded = Buffer.from(bytes).toString("utf8"); }
+  }
+
+  if (/text\/html/i.test(contentType)) {
+    return decoded
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6])\b[^>]*>/gi, "\n")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"').replace(/&#39;/gi, "'")
+      .replace(/&#(\d+);/g, (_match, code: string) => String.fromCodePoint(Number(code)))
+      .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  return decoded.trim();
+}
 function decodeHeader(value: string): string {
   return value.replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=/gi, (_whole, charset: string, kind: string, data: string) => {
     try {
@@ -156,7 +187,7 @@ function parseFetched(uid: number, folder: string, response: Buffer): Profession
   const literals = parseLiterals(response);
   const headers = parseHeaders(literals[0]?.toString("utf8") ?? "");
   const rawBody = literals[1]?.toString("utf8") ?? "";
-  const body = decodeMimeText(rawBody).trim();
+  const body = decodeMimeText(rawBody, headers).trim();
   const flags = response.toString("latin1").match(/FLAGS \(([^)]*)\)/i)?.[1] ?? "";
   const from = decodeHeader(headers["from"] ?? "");
   const subject = decodeHeader(headers["subject"] ?? "(no subject)");
