@@ -46,7 +46,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   async function openMessage(message: MailRow) {
     setBusy(true); setError(""); setNotice("");
     try {
-      const detail = await getProfessionalMessage({ data: { profileId, messageId: message.id } });
+      const detail = await getProfessionalMessage({ data: { profileId, folder, messageId: message.id } });
       setSelected({ ...message, ...detail });
       setReply("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Message could not be opened."); }
@@ -57,7 +57,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     if (!selected || !reply.trim()) return;
     setReplyBusy(true); setError(""); setNotice("");
     try {
-      await replyProfessionalMessage({ data: { profileId, messageId: selected.id, body: reply } });
+      await replyProfessionalMessage({ data: { profileId, folder, messageId: selected.id, body: reply } });
       setNotice("Reply sent successfully.");
       setReply("");
       setSelected(null);
