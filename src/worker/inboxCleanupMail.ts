@@ -274,7 +274,7 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
     const uids = (uidLine.replace(/^\* SEARCH\s*/i, "").trim().split(/\s+/).filter(Boolean).map(Number).filter(Number.isSafeInteger)).slice(-30).reverse();
     const messages: ProfessionalMail[] = [];
     for (const uid of uids) {
-      const response = await imapCommandBytes(socket, `P${String(messages.length + 5).padStart(3, "0")}`, `UID FETCH ${uid} (UID FLAGS BODY.PEEK[])`);
+      const response = await imapCommandBytes(socket, `P${String(messages.length + 5).padStart(3, "0")}`, `UID FETCH ${uid} (UID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.8192>)`);
       messages.push(parseFetched(uid, folder, response));
     }
     await imapCommand(socket, "P099", "LOGOUT").catch(() => "");
