@@ -1013,7 +1013,7 @@ function Workspace() {
     });
   }
 
-  const [featureStudio, setFeatureStudio] = useState<"smartFill" | "tracker" | "planner" | "activity" | "sending" | "nightMode" | null>(null);
+  const [featureStudio, setFeatureStudio] = useState<"smartFill" | "tracker" | "planner" | "activity" | "sending" | "nightMode" | "professional" | null>(null);
   const [featureStudioFilter, setFeatureStudioFilter] = useState<{ campaign?: string; activity?: string; runId?: string }>({});
   const [chatSettingsOpen, setChatSettingsOpen] = useState(false);
   const [chatSettingsReturnToMenuView, setChatSettingsReturnToMenuView] = useState<AppMenuView | null>(null);
@@ -1091,7 +1091,7 @@ function Workspace() {
     setPanel("menu");
     setMenuView(destination);
   };
-  const openFeatureStudio = (studio: "smartFill" | "tracker" | "planner" | "activity" | "sending" | "nightMode") => {
+  const openFeatureStudio = (studio: "smartFill" | "tracker" | "planner" | "activity" | "sending" | "nightMode" | "professional") => {
     setFeatureStudioReturnToMenuView(rememberMenuView());
     setFeatureStudio(studio);
     setPanel("none");
@@ -6329,6 +6329,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                         ["activity", "Activity Recording", "Review recorded workspace events"],
                         ["sending", "Sending Modes Shown", "Choose which workspace modes are visible"],
                         ["nightMode", "Ambient Effects", "Animated colours, motion and visual effects"],
+                        ["professional", "Professional", "Unified Gmail mailbox, messages and replies"],
                       ] as const).map(([id, label, sub]) => (
                         <MenuRow key={id} icon={id === "planner" ? NotebookPen : id === "activity" ? ScrollText : id === "sending" ? Send : id === "nightMode" ? Waves : Gauge} label={label} sub={sub} onClick={() => openFeatureStudio(id)} />
                       ))}
