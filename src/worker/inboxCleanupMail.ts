@@ -10,7 +10,7 @@ function openTls(host: string, port: number) {
   });
 }
 
-function waitFor(socket: tls.TLSSocket, predicate: (buffer: string) => boolean, timeoutMs = 12_000): Promise<string> {
+function waitFor(socket: TLSSocket, predicate: (buffer: string) => boolean, timeoutMs = 12_000): Promise<string> {
   return new Promise((resolve, reject) => {
     let buffer = "";
     const cleanup = () => { clearTimeout(timer); socket.off("data", onData); socket.off("error", onError); };
@@ -25,7 +25,7 @@ function waitFor(socket: tls.TLSSocket, predicate: (buffer: string) => boolean, 
   });
 }
 
-async function imapCommand(socket: tls.TLSSocket, tag: string, command: string): Promise<string> {
+async function imapCommand(socket: TLSSocket, tag: string, command: string): Promise<string> {
   socket.write(`${tag} ${command}\r\n`);
   const response = await waitFor(socket, (value) => new RegExp(`(?:^|\\r?\\n)${tag} (OK|NO|BAD)\\b`, "i").test(value));
   if (!new RegExp(`(?:^|\\r?\\n)${tag} OK\\b`, "i").test(response)) throw new Error("IMAP server rejected a mailbox monitoring command.");
@@ -59,7 +59,7 @@ export async function inspectGmailMailbox(email: string, appPassword: string): P
   }
 }
 
-async function smtpReply(socket: tls.TLSSocket): Promise<string> {
+async function smtpReply(socket: TLSSocket): Promise<string> {
   let text = "";
   let expectedCode = "";
   while (true) {
