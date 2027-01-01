@@ -97,8 +97,11 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
             ? `Marked ${result.updated} message(s) as read.`
             : `Gmail confirmed the mailbox update for ${result.updated} message(s).`);
       }
-      setSelectedIds([]);
-      setSelected(null);
+      const actionNeedsVerification = action === "emptyTrash" || action === "delete" || action === "trash" || action === "restore";
+      if (!actionNeedsVerification || result.verified) {
+        setSelectedIds([]);
+        setSelected(null);
+      }
       setRefreshKey((value) => value + 1);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Mailbox action failed."); }
     finally { setActionBusy(false); }
