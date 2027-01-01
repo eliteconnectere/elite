@@ -781,7 +781,7 @@ export const sendGmailMessage = createServerFn({ method: "POST" })
       const { data: cleanupLocks, error: cleanupLockError } = await supabaseAdmin
         .from("inbox_cleanup_profiles").select("gmail_profile_id")
         .eq("user_id", context.userId).eq("enabled", true);
-      if (cleanupLockError) throw cleanupLockError;
+      if (cleanupLockError && !["42P01", "PGRST205"].includes(String(cleanupLockError.code))) throw cleanupLockError;
       const lockedIds = new Set<string>((cleanupLocks ?? []).map((item: { gmail_profile_id: string }) => item.gmail_profile_id));
       rows = rows.filter((row) => !lockedIds.has(row.id));
       usageMap = await batchEnsureIdentityUsage(rows.map((row) => row.email_key));
