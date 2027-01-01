@@ -1,60 +1,103 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getInboxCleanupProfileStatus, saveInboxCleanupAppPassword } from "@/lib/inbox-cleanup.functions";
-import { setBackgroundWorkerEnabled } from "@/lib/worker.functions";
+
+const GOOGLE_APP_PASSWORDS_URL = "https://myaccount.google.com/apppasswords";
 
 export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profileId: string; email: string; enabled: boolean }) {
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
-  const [workerMessage, setWorkerMessage] = useState("");
-  const [workerBusy, setWorkerBusy] = useState(false);
-  const status = useQuery({ queryKey: ["inbox-cleanup-profile-status", profileId], queryFn: () => getInboxCleanupProfileStatus({ data: { profileId } }), enabled, refetchInterval: 60_000 });
+  const status = useQuery({
+    queryKey: ["inbox-cleanup-profile-status", profileId],
+    queryFn: () => getInboxCleanupProfileStatus({ data: { profileId } }),
+    enabled,
+    refetchInterval: 30_000,
+  });
   if (!enabled) return null;
+  const normalizedPassword = password.replace(/\s+/g, "");
+  const canSave = normalizedPassword.length === 16 && /^[A-Za-z0-9]{16}$/.test(normalizedPassword);
+
+  async function submitPassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSave || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await saveInboxCleanupAppPassword({ data: { profileId, appPassword: normalizedPassword } });
+      setSaved(true);
+      setPassword("");
+      await status.refetch();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save the App Password.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <div className="mt-2 rounded-lg border border-line bg-white p-2.5">
-      <p className="text-[10px] font-semibold text-ink">App Password · {email}</p>
-      <p className="mt-0.5 text-[10px] leading-relaxed text-ink-soft">Google App Passwords are 16 characters. This is stored encrypted on the server and is never sent back to this screen.</p>
-      <div className="mt-2 flex gap-2">
+    <section className="mt-3 rounded-xl border border-line bg-white p-3 sm:p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[12px] font-bold text-ink">Google App Password</p>
+          <p className="mt-0.5 break-all text-[11px] text-ink-soft">{email}</p>
+        </div>
+        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${status.data?.connectionStatus === "connected" ? "bg-emerald-50 text-emerald-700" : status.data?.connectionStatus === "error" ? "bg-red-50 text-red-700" : "bg-soft text-ink-soft"}`}>
+          {status.data?.connectionStatus === "connected" ? "Connected" : status.data?.connectionStatus === "error" ? "Needs attention" : "Awaiting check"}
+        </span>
+      </div>
+      <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">Create this 16-character code inside your Google Account. Elite Connectere encrypts it on the server and never displays the saved code again.</p>
+      <form onSubmit={submitPassword} className="mt-3 space-y-2.5">
         <input
-          type="password"
-          autoComplete="new-password"
-          value={password}
-          onChange={(event) => { setPassword(event.target.value); setError(""); setSaved(false); }}
-          placeholder="16-character App Password"
-          aria-label={`Google App Password for ${email}`}
-          className="min-w-0 flex-1 rounded-lg border border-line px-2.5 py-2 text-[11px] text-ink"
+          type="email"
+          name="username"
+          autoComplete="username"
+          value={email}
+          readOnly
+          tabIndex={-1}
+          aria-hidden="true"
+          className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0"
         />
-        <button
-          type="button"
-          disabled={saving || password.replace(/\s+/g, "").length !== 16}
-          onClick={() => {
-            setSaving(true);
-            setError("");
-            void saveInboxCleanupAppPassword({ data: { profileId, appPassword: password } })
-              .then(() => { setSaved(true); setPassword(""); void status.refetch(); })
-              .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not save the App Password."))
-              .finally(() => setSaving(false));
-          }}
-          className="shrink-0 rounded-lg bg-brand px-3 py-2 text-[10px] font-bold text-white disabled:opacity-40"
-        >{saving ? "Saving…" : "Save securely"}</button>
-      </div>
-      {saved && <p className="mt-1 text-[10px] font-semibold text-emerald-700">Encrypted credential saved.</p>}
-      {error && <p className="mt-1 text-[10px] text-red-600">{error}</p>}
-      <div className="mt-2 rounded-md bg-soft px-2.5 py-2">
-        <p className="text-[10px] font-semibold text-ink">Mailbox monitor: {status.data?.connectionStatus === "connected" ? "Connected" : status.data?.connectionStatus === "error" ? "Needs attention" : "Waiting for worker check"}</p>
-        {status.data?.lastCheckedAt && <p className="mt-0.5 text-[9px] text-ink-soft">Last checked: {new Date(status.data.lastCheckedAt).toLocaleString()}</p>}
-        {status.data?.lastError && <p className="mt-0.5 text-[9px] text-red-600">{status.data.lastError}</p>}
-        <button type="button" disabled={workerBusy} onClick={() => {
-          setWorkerBusy(true); setWorkerMessage("");
-          void setBackgroundWorkerEnabled({ data: { enabled: true } })
-            .then(() => setWorkerMessage("Background Worker enabled. Mailbox checks will run during your saved schedule."))
-            .catch((reason: unknown) => setWorkerMessage(reason instanceof Error ? reason.message : "Background Worker could not be enabled."))
-            .finally(() => setWorkerBusy(false));
-        }} className="mt-2 rounded-lg border border-brand px-2.5 py-1.5 text-[10px] font-bold text-brand disabled:opacity-50">{workerBusy ? "Enabling…" : "Enable Background Worker"}</button>
-        {workerMessage && <p className="mt-1 text-[9px] text-ink-soft">{workerMessage}</p>}
-      </div>
-    </div>
+        <a
+          href={GOOGLE_APP_PASSWORDS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-brand/30 bg-brand-soft px-3 py-2.5 text-[12px] font-bold text-brand hover:bg-brand/10"
+        >
+          Get 16-char code from Google <span aria-hidden="true">↗</span>
+        </a>
+        <label className="block">
+          <span className="mb-1.5 block text-[11px] font-semibold text-ink">16-character Google App Password</span>
+          <input
+            type="password"
+            name="google-app-password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => { setPassword(event.target.value); setError(""); setSaved(false); }}
+            placeholder="xxxx xxxx xxxx xxxx"
+            aria-label={`Google App Password for ${email}`}
+            maxLength={19}
+            spellCheck={false}
+            autoCapitalize="none"
+            autoCorrect="off"
+            required
+            className="min-h-12 w-full rounded-lg border border-line bg-white px-3 py-2.5 text-[14px] tracking-[0.12em] text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
+          />
+        </label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[10px] text-ink-soft">Spaces are accepted and removed automatically.</p>
+          <button
+            type="submit"
+            disabled={saving || !canSave}
+            className="min-h-10 rounded-lg bg-brand px-4 py-2 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+          >{saving ? "Saving securely…" : "Save securely"}</button>
+        </div>
+      </form>
+      {saved && <p role="status" className="mt-2 text-[11px] font-semibold text-emerald-700">Encrypted App Password saved successfully.</p>}
+      {error && <p role="alert" className="mt-2 text-[11px] text-red-600">{error}</p>}
+      {status.data?.lastCheckedAt && <p className="mt-2 text-[10px] text-ink-soft">Last connection check: {new Date(status.data.lastCheckedAt).toLocaleString()}</p>}
+      {status.data?.lastError && <p className="mt-1 break-words text-[10px] text-red-600">{status.data.lastError}</p>}
+    </section>
   );
 }
