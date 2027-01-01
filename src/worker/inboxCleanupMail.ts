@@ -198,6 +198,22 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
   } finally { socket.end(); }
 }
 
+
+export async function fetchProfessionalMessage(email: string, appPassword: string, label: string, uid: number) {
+  const socket = await openTls("imap.gmail.com", 993);
+  try {
+    await waitFor(socket, (value) => /^\* OK/m.test(value));
+    await imapCommand(socket, "D001", `LOGIN ${quote(email)} ${quote(appPassword)}`);
+    const listing = await imapCommand(socket, "D002", 'LIST "" "*"');
+    const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
+    const folder = folderFor(label, folders);
+    await imapCommand(socket, "D003", `EXAMINE ${quote(folder)}`);
+    const response = await imapCommandBytes(socket, "D004", `UID FETCH ${uid} (UID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT])`);
+    await imapCommand(socket, "D099", "LOGOUT").catch(() => "");
+    return parseFetched(uid, folder, response);
+  } finally { socket.end(); }
+}
+
 async function smtpReply(socket: TLSSocket): Promise<string> {
   return waitFor(socket, (value) => {
     const lines = value.split(/\r?\n/).filter(Boolean);
