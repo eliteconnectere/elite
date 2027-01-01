@@ -119,3 +119,23 @@ export const getInboxCleanupProfileStatus = createServerFn({ method: "POST" })
       checksDate: row.checks_date as string | null,
     } : null;
   });
+
+export const getInboxCleanupSettings = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(() => ({}))
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows, error } = await (supabaseAdmin as any).from("inbox_cleanup_profiles")
+      .select("gmail_profile_id,enabled,active_days,start_hour,end_hour,timezone,daily_start,daily_increase,daily_maximum")
+      .eq("user_id", context.userId);
+    if (error) throw error;
+    const first = rows?.[0];
+    return {
+      enabled: Boolean(rows?.some((row: { enabled: boolean }) => row.enabled)),
+      profileIds: (rows ?? []).map((row: { gmail_profile_id: string }) => row.gmail_profile_id),
+      activeDays: first?.active_days?.map(Number) ?? [1,2,3,4,5],
+      startHour: Number(first?.start_hour ?? 9), endHour: Number(first?.end_hour ?? 17),
+      dailyStart: Number(first?.daily_start ?? 3), dailyIncrease: Number(first?.daily_increase ?? 2),
+      dailyMaximum: Number(first?.daily_maximum ?? 25),
+    };
+  });
