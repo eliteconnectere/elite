@@ -165,7 +165,7 @@ export const createOrResumeWorkspaceCampaign = createServerFn({ method: "POST" }
         const { data: locked, error: lockError } = await (db as any).from("inbox_cleanup_profiles")
           .select("gmail_profile_id").eq("user_id", context.userId)
           .eq("gmail_profile_id", profile.id).eq("enabled", true).maybeSingle();
-        if (lockError && !["42P01", "PGRST205"].includes(String(lockError.code))) throw lockError;
+        if (lockError) throw lockError;
         if (locked) throw new Error("This Gmail profile is locked — In Inbox Cleanup. Uncheck it there or turn Inbox Cleanup Mode off before using it for a campaign.");
         preferredProfileId = profile.id;
       }
