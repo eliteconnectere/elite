@@ -81,18 +81,26 @@ export const saveInboxCleanupAppPassword = createServerFn({ method: "POST" })
     if (emailError) throw emailError;
     const email = String(gmailProfile?.account_email ?? "").trim();
     if (!email) throw new Error("This Gmail profile has no account email address.");
+    const { verifyGmailSmtpLogin, inspectGmailMailbox } = await import("@/worker/inboxCleanupMail");
+    const markVerificationFailure = async (stage: "SMTP" | "IMAP", cause: unknown): Promise<never> => {
+      const detail = cause instanceof Error ? cause.message : "Unknown verification error.";
+      const safeDetail = detail.replace(/[^\\x20-\\x7E]/g, " ").slice(0, 220);
+      const message = `${stage} verification failed: ${safeDetail}`;
+      // Store only a safe diagnostic. The submitted App Password is never persisted on failure.
+      await db.from("inbox_cleanup_profiles")
+        .update({ connection_status: "error", last_checked_at: new Date().toISOString(), last_error: message, updated_at: new Date().toISOString() })
+        .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId).eq("enabled", true);
+      throw new Error(message);
+    };
     try {
-      const { verifyGmailSmtpLogin, inspectGmailMailbox } = await import("@/worker/inboxCleanupMail");
       await verifyGmailSmtpLogin(email, data.appPassword);
+    } catch (cause) {
+      await markVerificationFailure("SMTP", cause);
+    }
+    try {
       await inspectGmailMailbox(email, data.appPassword);
     } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : "";
-      const reason = /timed out/i.test(detail)
-        ? "Google's mail server timed out. Check your connection and try again."
-        : /certificate|tls|socket|network|econn/i.test(detail)
-          ? "Could not establish a secure connection to Google. Try again shortly."
-          : "Google rejected this App Password or IMAP/SMTP access is unavailable. Check the code and Google Account settings.";
-      throw new Error(reason);
+      await markVerificationFailure("IMAP", cause);
     }
     const { encryptConnectionKey } = await import("@/server/connectionKeyCrypto");
     const ciphertext = encryptConnectionKey(data.appPassword);
