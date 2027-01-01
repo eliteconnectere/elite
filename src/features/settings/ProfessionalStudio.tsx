@@ -80,7 +80,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   return (
     <div className="fixed inset-0 z-[110] flex min-h-[100dvh] flex-col overflow-hidden bg-background text-ink">
       <header className="flex shrink-0 items-center gap-3 border-b border-line bg-white px-4 py-3 sm:px-6">
-        <button type="button" onClick={onBack} aria-label="Back to Feature Controls" className="grid size-10 shrink-0 place-items-center rounded-xl border border-line text-ink hover:bg-soft"><ArrowLeft className="size-4" /></button>
+        <button type="button" onClick={onBack} aria-label="Back to Sending Workspace" className="grid size-10 shrink-0 place-items-center rounded-xl border border-line text-ink hover:bg-soft"><ArrowLeft className="size-4" /></button>
         <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-brand">Elite Connectere · Sending Workspace</p><h1 className="truncate text-[18px] font-bold">Inbox</h1></div>
         <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading || !profileId} className="grid size-10 place-items-center rounded-xl border border-line text-ink disabled:opacity-40" aria-label="Refresh mailbox"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
       </header>
@@ -116,7 +116,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
                 <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.length}</p><p className="text-[9px] text-ink-soft">Loaded</p></div>
                 <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.unread).length}</p><p className="text-[9px] text-ink-soft">Unread</p></div>
                 <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.isBounce).length}</p><p className="text-[9px] text-ink-soft">Bounces</p></div>
-                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => { const time = new Date(item.date).getTime(); return Number.isFinite(time) && time >= Date.now() - 60 * 60 * 1000; }).length}</p><p className="text-[9px] text-ink-soft">Received · last hour</p></div>
+                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => { const time = new Date(item.date).getTime(); return Number.isFinite(time) && time >= Date.now() - 60 * 60 * 1000; }).length}</p><p className="text-[9px] text-ink-soft">Activity · last hour</p></div>
               </div>
               {loading ? <div className="p-8 text-center text-[12px] text-ink-soft">Loading messages…</div> :
                 messages.length === 0 ? <div className="p-8 text-center text-[12px] text-ink-soft">{profileId ? "No messages found in this folder." : "Connect a Gmail account first."}</div> :
