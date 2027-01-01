@@ -24,22 +24,25 @@ async function mailboxContext(userId: string, profileId: string) {
 
 export const listProfessionalMessages = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { profileId: string; folder: string; query?: string }) => {
+  .inputValidator((input: { profileId: string; folder: string; query?: string; offset?: number }) => {
     const profileId = String(input?.profileId ?? "").trim();
     const folder = String(input?.folder ?? "Inbox");
     if (!profileId || !FOLDERS.includes(folder as Folder)) throw new Error("Choose a connected Gmail account and valid folder.");
-    return { profileId, folder: folder as Folder, query: String(input?.query ?? "").trim().slice(0, 180) };
+    const offset = Number.isSafeInteger(input?.offset) && Number(input.offset) >= 0 ? Number(input.offset) : 0;
+    return { profileId, folder: folder as Folder, query: String(input?.query ?? "").trim().slice(0, 180), offset };
   })
   .handler(async ({ data, context }) => {
     const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
     const { fetchProfessionalMailbox } = await import("@/worker/inboxCleanupMail");
-    const result = await fetchProfessionalMailbox(profile.account_email, appPassword, data.folder, data.query);
+    const result = await fetchProfessionalMailbox(profile.account_email, appPassword, data.folder, data.query, data.offset, 100);
     return {
       account: profile.account_email,
       total: result.total,
       unread: result.unread,
       loaded: result.loaded,
       searchActive: result.searchActive,
+      hasMore: result.hasMore,
+      nextOffset: result.nextOffset,
       messages: result.messages.map((message) => ({
         id: String(message.uid), threadId: String(message.uid), from: message.from,
         subject: message.subject, date: message.date, snippet: message.snippet,
