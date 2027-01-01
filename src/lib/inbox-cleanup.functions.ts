@@ -95,7 +95,7 @@ export const removeInboxCleanupAppPassword = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await (supabaseAdmin as any).from("inbox_cleanup_profiles")
-      .update({ app_password_ciphertext: null, connection_status: "not_configured", last_error: null, updated_at: new Date().toISOString() })
+      .update({ enabled: false, app_password_ciphertext: null, connection_status: "not_configured", last_error: null, updated_at: new Date().toISOString() })
       .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId);
     if (error) throw error;
     return { ok: true as const };
