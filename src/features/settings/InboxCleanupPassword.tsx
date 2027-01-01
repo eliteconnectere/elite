@@ -74,10 +74,11 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
             name="google-app-password"
             autoComplete="current-password"
             value={password}
-            onChange={(event) => { setPassword(event.target.value); setError(""); setSaved(false); }}
+            onChange={(event) => { const compact = event.target.value.replace(/[^A-Za-z0-9]/g, "").slice(0, 16); setPassword(compact.match(/.{1,4}/g)?.join(" ") ?? ""); setError(""); setSaved(false); }}
             placeholder="xxxx xxxx xxxx xxxx"
             aria-label={`Google App Password for ${email}`}
             maxLength={19}
+            inputMode="text"
             spellCheck={false}
             autoCapitalize="none"
             autoCorrect="off"
@@ -86,7 +87,7 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
           />
         </label>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[10px] text-ink-soft">Spaces are accepted and removed automatically.</p>
+          <p className="text-[10px] text-ink-soft">{normalizedPassword.length}/16 characters · Paste or type the code; spaces are added automatically.</p>
           <button
             type="submit"
             disabled={saving || !canSave}
