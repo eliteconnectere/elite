@@ -29,6 +29,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
 
   const activeProfile = useMemo(() => profiles.find((profile) => profile.id === profileId), [profiles, profileId]);
   const [messages, setMessages] = useState<MailRow[]>([]);
+  const [mailboxStats, setMailboxStats] = useState({ total: 0, unread: 0, loaded: 0, searchActive: false });
   const [loading, setLoading] = useState(false);
 
   async function loadMessages() {
