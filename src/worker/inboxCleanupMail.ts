@@ -386,17 +386,24 @@ export async function updateProfessionalMailboxMessages(
       }
     }
 
-    // Confirm the operation against Gmail before reporting success.
+    // Verify against the destination mailbox, not the source. Gmail All Mail can
+    // still contain a message after its Inbox label is removed.
     let remaining = 0;
     let verified = false;
     if (action === "emptyTrash") {
       const check = await imapCommand(socket, "M009", "UID SEARCH ALL");
       remaining = parseSearchUids(check).length;
       verified = remaining === 0;
-    } else if (action === "delete" || action === "trash" || action === "restore") {
+    } else if (action === "delete") {
       const check = await imapCommand(socket, "M009", "UID SEARCH UID " + set);
       remaining = parseSearchUids(check).length;
       verified = remaining === 0;
+    } else if (action === "trash" || action === "restore") {
+      const destination = action === "trash" ? trashFolder : "INBOX";
+      await imapCommand(socket, "M009", "SELECT " + quote(destination));
+      const check = await imapCommand(socket, "M010", "UID SEARCH UID " + set);
+      remaining = parseSearchUids(check).length;
+      verified = remaining === targets.length;
     } else {
       verified = true;
     }
