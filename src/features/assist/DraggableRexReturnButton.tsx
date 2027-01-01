@@ -77,7 +77,7 @@ export function DraggableRexReturnButton({ onClick }: { onClick: () => void }) {
         if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); return; }
         onClick();
       }}
-      className="fixed z-[120] inline-flex min-h-12 items-center gap-2 rounded-full bg-brand px-3 py-2 text-sm font-bold text-white shadow-2xl ring-2 ring-background touch-none select-none cursor-grab active:cursor-grabbing"
+      className="fixed z-[30] inline-flex min-h-12 items-center gap-2 rounded-full bg-brand px-3 py-2 text-sm font-bold text-white shadow-2xl ring-2 ring-background touch-none select-none cursor-grab active:cursor-grabbing"
       style={{ left: position.x, top: position.y }}
       aria-label="Return to Rex conversation. Drag to move this button."
       title="Drag to move · Tap to return to Rex"
