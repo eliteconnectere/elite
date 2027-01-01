@@ -35,7 +35,7 @@ import {
   updateWorkspaceCampaignDelay,
 } from "@/lib/workspace-campaign.functions";
 import { getBackgroundWorkerEvents, getBackgroundWorkerStatus, setBackgroundWorkerEnabled, type BackgroundWorkerStatus } from "@/lib/worker.functions";
-import { syncInboxCleanupProfiles } from "@/lib/inbox-cleanup.functions";
+import { getInboxCleanupSettings, syncInboxCleanupProfiles } from "@/lib/inbox-cleanup.functions";
 import { recordWorkspaceEvent } from "@/lib/rex.operator.functions";
 import {
   Bell,
@@ -838,6 +838,21 @@ function Workspace() {
   const navigate = useNavigate();
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const inboxCleanupServerSettings = useQuery({
+    queryKey: ["inbox-cleanup-settings", uid],
+    queryFn: () => getInboxCleanupSettings(),
+    enabled: Boolean(uid),
+    staleTime: Infinity,
+  });
+  useEffect(() => {
+    const remote = inboxCleanupServerSettings.data;
+    if (!remote) return;
+    setSettings((current) => {
+      const next = { ...current, inboxCleanup: { ...current.inboxCleanup, ...remote } };
+      saveSettings(next, uidRef.current);
+      return next;
+    });
+  }, [inboxCleanupServerSettings.data]);
   const [alertPermission, setAlertPermission] = useState<NotificationPermission | "unsupported">(
     notificationPermission(),
   );
