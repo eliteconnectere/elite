@@ -95,7 +95,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
             <div className="min-w-0 flex-1"><h2 className="text-[15px] font-bold">{folder}</h2><p className="truncate text-[11px] text-ink-soft">{activeProfile?.email ?? "Connect a Gmail account to begin"}</p></div>
             <form className="relative w-[min(52%,300px)]" onSubmit={(event) => { event.preventDefault(); void loadMessages(); }}>
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-soft" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search mailbox" aria-label="Search mailbox" className="h-10 w-full rounded-xl border border-line bg-background pl-9 pr-3 text-[12px]] outline-none focus:border-brand" />
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search mailbox" aria-label="Search mailbox" className="h-10 w-full rounded-xl border border-line bg-background pl-9 pr-3 text-[12px] outline-none focus:border-brand" />
             </form>
           </div>
 
