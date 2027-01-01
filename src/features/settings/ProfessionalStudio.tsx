@@ -48,6 +48,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     try {
       const detail = await getProfessionalMessage({ data: { profileId, folder, messageId: message.id } });
       setSelected({ ...message, ...detail });
+      setMessages((current) => current.map((item) => item.id === message.id ? { ...item, unread: false } : item));
       setReply("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Message could not be opened."); }
     finally { setBusy(false); }
@@ -104,6 +105,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
 
           <div className="flex min-h-0 flex-1">
             <div className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
+              <div className="grid grid-cols-3 gap-2 border-b border-line bg-white p-3"><div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.length}</p><p className="text-[9px] text-ink-soft">Loaded</p></div><div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.unread).length}</p><p className="text-[9px] text-ink-soft">Unread</p></div><div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.isBounce).length}</p><p className="text-[9px] text-ink-soft">Bounces</p></div></div>
               {loading ? <div className="p-8 text-center text-[12px] text-ink-soft">Loading messages…</div> :
                 messages.length === 0 ? <div className="p-8 text-center text-[12px] text-ink-soft">{profileId ? "No messages found in this folder." : "Connect a Gmail account first."}</div> :
                 <div className="divide-y divide-line">{messages.map((message) => <button key={message.id} type="button" onClick={() => void openMessage(message)} className={`block w-full px-4 py-3 text-left transition-colors hover:bg-soft ${selected?.id === message.id ? "bg-brand-soft/50" : ""}`}>
