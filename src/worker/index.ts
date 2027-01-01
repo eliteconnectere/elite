@@ -267,6 +267,8 @@ class Worker {
     if (error) { log("warn", "could not load Inbox Cleanup profiles", { code: error.code ?? null }); return; }
     for (const row of rows ?? []) {
       if (this.stopping) break;
+      const workerGate = await this.gate(row.user_id);
+      if (!workerGate.allowed) continue;
       try {
         const zone = typeof row.timezone === "string" ? row.timezone : "UTC";
         const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", hour: "2-digit", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
