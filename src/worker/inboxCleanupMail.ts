@@ -1,10 +1,10 @@
-import tls from "node:tls";
+import { connect, type TLSSocket } from "node:tls";
 
 type MailboxCounts = { folder: string; messages: number | null; unseen: number | null };
 
 function openTls(host: string, port: number) {
-  return new Promise<tls.TLSSocket>((resolve, reject) => {
-    const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: true }, () => resolve(socket));
+  return new Promise<TLSSocket>((resolve, reject) => {
+    const socket = connect({ host, port, servername: host, rejectUnauthorized: true }, () => resolve(socket));
     socket.setTimeout(12_000, () => socket.destroy(new Error("Mailbox connection timed out.")));
     socket.once("error", reject);
   });
@@ -27,8 +27,8 @@ function waitFor(socket: tls.TLSSocket, predicate: (buffer: string) => boolean, 
 
 async function imapCommand(socket: tls.TLSSocket, tag: string, command: string): Promise<string> {
   socket.write(`${tag} ${command}\r\n`);
-  const response = await waitFor(socket, (value) => new RegExp(`\\r?\\n${tag} (OK|NO|BAD)\\b`, "i").test(value));
-  if (!new RegExp(`\\r?\\n${tag} OK\\b`, "i").test(response)) throw new Error("IMAP server rejected a mailbox monitoring command.");
+  const response = await waitFor(socket, (value) => new RegExp(`(?:^|\\r?\\n)${tag} (OK|NO|BAD)\\b`, "i").test(value));
+  if (!new RegExp(`(?:^|\\r?\\n)${tag} OK\\b`, "i").test(response)) throw new Error("IMAP server rejected a mailbox monitoring command.");
   return response;
 }
 
