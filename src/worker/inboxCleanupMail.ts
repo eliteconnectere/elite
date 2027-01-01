@@ -78,7 +78,8 @@ export async function inspectGmailMailbox(email: string, appPassword: string): P
       const match = line.match(/"((?:[^"\\]|\\.)*)"\s*$/);
       if (match) folders.push(match[1]!.replace(/\\([\\"])/g, "$1"));
     }
-    const candidates = ["INBOX", ...folders.filter((name) => /spam|junk/i.test(name)).slice(0, 2)];
+    const trashFolder = resolveMailboxFolder("Trash", listing, folders);
+    const candidates = ["INBOX", trashFolder, ...folders.filter((name) => /spam|junk/i.test(name)).slice(0, 2)];
     const counts: MailboxCounts[] = [];
     for (const folder of [...new Set(candidates)]) {
       const status = await imapCommand(socket, `A${String(counts.length + 3).padStart(3, "0")}`, `STATUS ${quote(folder)} (MESSAGES UNSEEN)`);
