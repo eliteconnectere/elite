@@ -4,12 +4,16 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 /** Persist the selected profiles as an authoritative bulk-sending exclusion list. */
 export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { enabled: boolean; profileIds: string[] }) => {
+  .inputValidator((input: { enabled: boolean; profileIds: string[]; schedule?: { activeDays: number[]; startHour: number; endHour: number; dailyStart: number; dailyIncrease: number; dailyMaximum: number; timezone: string } }) => {
     if (typeof input?.enabled !== "boolean" || !Array.isArray(input.profileIds)) {
       throw new Error("Invalid Inbox Cleanup profile selection.");
     }
     const profileIds = [...new Set(input.profileIds.map((id) => String(id)).filter(Boolean))].slice(0, 75);
-    return { enabled: input.enabled, profileIds };
+    const schedule = input.schedule ?? { activeDays: [1,2,3,4,5], startHour: 9, endHour: 17, dailyStart: 3, dailyIncrease: 2, dailyMaximum: 25, timezone: "UTC" };
+    if (!Array.isArray(schedule.activeDays) || !schedule.activeDays.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) throw new Error("Invalid active days.");
+    if (![schedule.startHour, schedule.endHour].every((hour) => Number.isInteger(hour) && hour >= 0 && hour <= 23)) throw new Error("Invalid monitoring hours.");
+    if (!/^[A-Za-z_]+(?:\\/[A-Za-z0-9_+.-]+)*$/.test(schedule.timezone)) throw new Error("Invalid time zone.");
+    return { enabled: input.enabled, profileIds, schedule };
   })
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -29,7 +33,11 @@ export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
     if (selected.length) {
       const { error: insertError } = await db.from("inbox_cleanup_profiles").insert(
         selected.map((gmail_profile_id) => ({
-          user_id: context.userId, gmail_profile_id, enabled: true, updated_at: new Date().toISOString(),
+          user_id: context.userId, gmail_profile_id, enabled: true,
+          active_days: data.schedule.activeDays, start_hour: data.schedule.startHour, end_hour: data.schedule.endHour,
+          daily_start: data.schedule.dailyStart, daily_increase: data.schedule.dailyIncrease,
+          daily_maximum: data.schedule.dailyMaximum, timezone: data.schedule.timezone,
+          checks_today: 0, checks_date: null, updated_at: new Date().toISOString(),
         })),
       );
       if (insertError) throw insertError;
