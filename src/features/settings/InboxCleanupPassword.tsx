@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getInboxCleanupProfileStatus, saveInboxCleanupAppPassword } from "@/lib/inbox-cleanup.functions";
 
@@ -19,7 +19,7 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
   const normalizedPassword = password.replace(/\s+/g, "");
   const canSave = normalizedPassword.length === 16 && /^[A-Za-z0-9]{16}$/.test(normalizedPassword);
 
-  async function submitPassword(event: React.FormEvent<HTMLFormElement>) {
+  async function submitPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSave || saving) return;
     setSaving(true);
