@@ -27,20 +27,24 @@ export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
         throw new Error("One or more selected Gmail profiles do not belong to this account.");
       }
     }
-    const { error: clearError } = await db.from("inbox_cleanup_profiles")
-      .delete().eq("user_id", context.userId);
-    if (clearError) throw clearError;
     if (selected.length) {
-      const { error: insertError } = await db.from("inbox_cleanup_profiles").insert(
-        selected.map((gmail_profile_id) => ({
-          user_id: context.userId, gmail_profile_id, enabled: true,
-          active_days: data.schedule.activeDays, start_hour: data.schedule.startHour, end_hour: data.schedule.endHour,
-          daily_start: data.schedule.dailyStart, daily_increase: data.schedule.dailyIncrease,
-          daily_maximum: data.schedule.dailyMaximum, timezone: data.schedule.timezone,
-          checks_today: 0, checks_date: null, updated_at: new Date().toISOString(),
-        })),
-      );
-      if (insertError) throw insertError;
+      const { data: existing, error: existingError } = await db.from("inbox_cleanup_profiles").select("gmail_profile_id").eq("user_id", context.userId);
+      if (existingError) throw existingError;
+      const staleIds = (existing ?? []).map((row: { gmail_profile_id: string }) => row.gmail_profile_id).filter((id: string) => !selected.includes(id));
+      if (staleIds.length) {
+        const { error: deleteError } = await db.from("inbox_cleanup_profiles").delete().eq("user_id", context.userId).in("gmail_profile_id", staleIds);
+        if (deleteError) throw deleteError;
+      }
+      const { error: upsertError } = await db.from("inbox_cleanup_profiles").upsert(selected.map((gmail_profile_id) => ({
+        user_id: context.userId, gmail_profile_id, enabled: true,
+        active_days: data.schedule.activeDays, start_hour: data.schedule.startHour, end_hour: data.schedule.endHour,
+        daily_start: data.schedule.dailyStart, daily_increase: data.schedule.dailyIncrease,
+        daily_maximum: data.schedule.dailyMaximum, timezone: data.schedule.timezone, updated_at: new Date().toISOString(),
+      })), { onConflict: "user_id,gmail_profile_id" });
+      if (upsertError) throw upsertError;
+    } else {
+      const { error: clearError } = await db.from("inbox_cleanup_profiles").delete().eq("user_id", context.userId);
+      if (clearError) throw clearError;
     }
     return { ok: true as const, lockedProfileIds: selected };
   });
