@@ -359,10 +359,6 @@ export async function updateProfessionalMailboxMessages(
       targets = parseSearchUids(found);
     }
 
-    const capabilities = await imapCommand(socket, "M007", "CAPABILITY");
-    const capabilityLine = capabilities.split(/\r?\n/).find((line) => /^\* CAPABILITY/i.test(line)) ?? "";
-    const supportsMove = /\bMOVE\b/i.test(capabilityLine);
-    const supportsUidPlus = /\bUIDPLUS\b/i.test(capabilityLine);
     const set = uidSet(targets);
 
     if (targets.length) {
@@ -370,20 +366,19 @@ export async function updateProfessionalMailboxMessages(
         await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Seen)");
       } else if (action === "unread") {
         await imapCommand(socket, "M005", "UID STORE " + set + " -FLAGS.SILENT (\\Seen)");
-      } else if (action === "trash" || action === "restore") {
-        if (supportsMove) {
-          await imapCommand(socket, "M005", "UID MOVE " + set + " " + quote(destinationFolder));
-        } else if (supportsUidPlus) {
-          // Safe standards-based fallback: copy, mark only these UIDs deleted, then UID EXPUNGE.
-          await imapCommand(socket, "M005", "UID COPY " + set + " " + quote(destinationFolder));
-          await imapCommand(socket, "M006", "UID STORE " + set + " +FLAGS.SILENT (\\Deleted)");
-          await imapCommand(socket, "M008", "UID EXPUNGE " + set);
-        } else {
-          throw new Error("This Gmail IMAP connection does not advertise MOVE or UIDPLUS. The messages were not moved; refusing an unsafe mailbox-wide EXPUNGE.");
-        }
+      } else if (action === "trash") {
+        // Gmail documents X-GM-LABELS STORE for changing message labels.
+        // Adding \Trash and removing \Inbox makes the message appear in Trash, not Inbox.
+        await imapCommand(socket, "M005", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\Trash)");
+        await imapCommand(socket, "M006", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\Inbox)");
+      } else if (action === "restore") {
+        await imapCommand(socket, "M005", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\Trash)");
+        await imapCommand(socket, "M006", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\Inbox)");
       } else if (action === "delete" || action === "emptyTrash") {
-        if (!supportsUidPlus) {
-          throw new Error("Gmail did not advertise UIDPLUS. Permanent deletion was stopped to protect other deleted messages in this mailbox.");
+        const capabilities = await imapCommand(socket, "M007", "CAPABILITY");
+        const capabilityLine = capabilities.split(/\r?\n/).find((line) => /^\* CAPABILITY/i.test(line)) ?? "";
+        if (!/\bUIDPLUS\b/i.test(capabilityLine)) {
+          throw new Error("Gmail's IMAP connection does not advertise UIDPLUS. Permanent deletion was stopped because EXPUNGE could also remove other messages marked for deletion. Trash and Restore can still work; permanent deletion needs the Gmail API permission.");
         }
         await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Deleted)");
         // UID EXPUNGE affects only the UIDs selected above. Never use mailbox-wide EXPUNGE here.
