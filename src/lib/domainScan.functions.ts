@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 export type DomainScanStatus = "deliverable" | "undeliverable" | "inconclusive";
 export type DomainScanResult = {
@@ -148,10 +149,11 @@ export const scanDomains = createServerFn({ method: "POST" })
       .filter((d) => /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(d) && d.length < 253))].slice(0, 20000);
     return { domains };
   })
+  .middleware([requireSupabaseAuth])
   .handler(async ({ data }): Promise<{ results: DomainScanResult[] }> => {
     const results = new Array<DomainScanResult>(data.domains.length);
     let cursor = 0;
-    const maxWorkers = Math.min(40, data.domains.length);
+    const maxWorkers = Math.min(12, data.domains.length);
     let activeWorkers = maxWorkers;
     let consecutiveInconclusive = 0;
     const worker = async (workerId: number) => {
@@ -166,8 +168,8 @@ export const scanDomains = createServerFn({ method: "POST" })
           consecutiveInconclusive++;
           // If several concurrent lookups remain inconclusive after retries,
           // reduce pressure for the remaining queue (40 → 20 → 10).
-          if (consecutiveInconclusive >= 3 && activeWorkers > 10) {
-            activeWorkers = Math.max(10, Math.floor(activeWorkers / 2));
+          if (consecutiveInconclusive >= 3 && activeWorkers > 6) {
+            activeWorkers = Math.max(6, Math.floor(activeWorkers / 2));
             consecutiveInconclusive = 0;
           }
         } else {
