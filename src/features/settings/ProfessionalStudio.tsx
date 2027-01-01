@@ -51,6 +51,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   const [nextOffset, setNextOffset] = useState(0);
   const [batchIds, setBatchIds] = useState<string[]>([]);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const requestSequenceRef = useRef(0);
 
   const activeProfile = useMemo(() => profiles.find((profile) => profile.id === profileId), [profiles, profileId]);
   const [messages, setMessages] = useState<MailRow[]>([]);
@@ -67,9 +68,10 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       return;
     }
     const cacheKey = mailboxCacheKey(profileId, folder, query);
+    const cached = readMailboxCache(cacheKey);
+    const requestSequence = ++requestSequenceRef.current;
     if (append) setLoadingMore(true);
     else {
-      const cached = readMailboxCache(cacheKey);
       if (!cached) setLoading(true);
       setHasMore(cached?.hasMore ?? false);
       setNextOffset(cached?.nextOffset ?? 0);
@@ -77,22 +79,33 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     setError("");
     try {
       const result = await listProfessionalMessages({ data: { profileId, folder, query, offset } });
+      // Ignore late responses from a folder/account/search that is no longer active.
+      if (requestSequence !== requestSequenceRef.current) return;
+      const base = append ? messages : (cached?.messages ?? []);
       const merged = append
-        ? [...messages, ...result.messages.filter((item) => !messages.some((existing) => existing.id === item.id))]
-        : result.messages;
+        ? [...base, ...result.messages.filter((item) => !base.some((existing) => existing.id === item.id))]
+        : [...result.messages, ...base.filter((item) => !result.messages.some((fresh) => fresh.id === item.id))];
       setMessages(merged);
       setBatchIds(result.messages.map((item) => item.id));
-      const stats = { total: result.total, unread: result.unread, loaded: offset + result.loaded, searchActive: result.searchActive };
+      // Refresh the newest page without throwing away older pages already cached on this phone.
+      const loaded = Math.max(merged.length, offset + result.loaded);
+      const more = result.hasMore || merged.length < result.total;
+      const next = Math.max(result.nextOffset, merged.length);
+      const stats = { total: result.total, unread: result.unread, loaded, searchActive: result.searchActive };
       setMailboxStats(stats);
-      setHasMore(result.hasMore);
-      setNextOffset(result.nextOffset);
-      writeMailboxCache(cacheKey, { savedAt: Date.now(), messages: merged, ...stats, hasMore: result.hasMore, nextOffset: result.nextOffset });
+      setHasMore(more);
+      setNextOffset(next);
+      writeMailboxCache(cacheKey, { savedAt: Date.now(), messages: merged, ...stats, hasMore: more, nextOffset: next });
     } catch (reason) {
+      if (requestSequence !== requestSequenceRef.current) return;
       setError(reason instanceof Error ? reason.message : "Mailbox could not be loaded.");
-      if (!append) setMessages([]);
+      // Keep the last locally cached mailbox visible if Gmail is temporarily unavailable.
+      if (!append && !cached) setMessages([]);
     } finally {
-      if (append) setLoadingMore(false);
-      else setLoading(false);
+      if (requestSequence === requestSequenceRef.current) {
+        if (append) setLoadingMore(false);
+        else setLoading(false);
+      }
     }
   }
 
