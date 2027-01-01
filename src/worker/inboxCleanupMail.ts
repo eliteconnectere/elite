@@ -1,7 +1,7 @@
 import { connect, type TLSSocket } from "node:tls";
 
 type MailboxCounts = { folder: string; messages: number | null; unseen: number | null };
-export type ProfessionalMail = { uid: number; folder: string; from: string; to: string; subject: string; date: string; messageId: string; references: string; snippet: string; body: string; unread: boolean; isBounce: boolean };
+export type ProfessionalMail = { uid: number; folder: string; from: string; replyTo: string; to: string; subject: string; date: string; messageId: string; references: string; snippet: string; body: string; unread: boolean; isBounce: boolean };
 
 function openTls(host: string, port: number) {
   return new Promise<TLSSocket>((resolve, reject) => {
@@ -245,7 +245,7 @@ function parseFetched(uid: number, folder: string, response: Buffer): Profession
   const from = decodeHeader(headers["from"] || headers["sender"] || headers["return-path"] || "");
   const subject = decodeHeader(headers["subject"] ?? "(no subject)");
   return {
-    uid, folder, from, to: decodeHeader(headers["to"] ?? ""), subject,
+    uid, folder, from, replyTo: decodeHeader(headers["reply-to"] ?? ""), to: decodeHeader(headers["to"] ?? ""), subject,
     date: headers["date"] ?? "", messageId: headers["message-id"] ?? "",
     references: headers["references"] ?? "", body, snippet: body.replace(/\s+/g, " ").slice(0, 220),
     unread: !/\\Seen/i.test(flags),
@@ -274,7 +274,7 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
     const uids = (uidLine.replace(/^\* SEARCH\s*/i, "").trim().split(/\s+/).filter(Boolean).map(Number).filter(Number.isSafeInteger)).slice(-30).reverse();
     const messages: ProfessionalMail[] = [];
     for (const uid of uids) {
-      const response = await imapCommandBytes(socket, `P${String(messages.length + 5).padStart(3, "0")}`, `UID FETCH ${uid} (UID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.8192>)`);
+      const response = await imapCommandBytes(socket, `P${String(messages.length + 5).padStart(3, "0")}`, `UID FETCH ${uid} (UID FLAGS BODY.PEEK[])`);
       messages.push(parseFetched(uid, folder, response));
     }
     await imapCommand(socket, "P099", "LOGOUT").catch(() => "");
@@ -305,7 +305,7 @@ export async function updateProfessionalMailboxMessages(
   appPassword: string,
   label: string,
   uids: number[],
-  action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash",
+  action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead",
 ) {
   const socket = await openTls("imap.gmail.com", 993);
   try {
@@ -317,14 +317,14 @@ export async function updateProfessionalMailboxMessages(
     const folder = folderFor(targetLabel, folders);
     await imapCommand(socket, "M003", `SELECT ${quote(folder)}`);
     let targets = [...new Set(uids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
-    if (action === "emptyTrash") {
+    if (action === "emptyTrash" || action === "markAllRead") {
       const found = await imapCommand(socket, "M004", "UID SEARCH ALL");
       const line = found.split(/\\r?\\n/).find((item) => /^\\* SEARCH/i.test(item)) ?? "";
       targets = line.replace(/^\\* SEARCH\\s*/i, "").trim().split(/\\s+/).filter(Boolean).map(Number).filter(Number.isSafeInteger);
     }
     if (targets.length) {
       const set = targets.join(",");
-      if (action === "read") await imapCommand(socket, "M005", `UID STORE ${set} +FLAGS.SILENT (\\\\Seen)`);
+      if (action === "markAllRead") await imapCommand(socket, "M005", `UID STORE ${set} +FLAGS.SILENT (\\\\Seen)`);\n      if (action === "read") await imapCommand(socket, "M005", `UID STORE ${set} +FLAGS.SILENT (\\\\Seen)`);
       if (action === "unread") await imapCommand(socket, "M005", `UID STORE ${set} -FLAGS.SILENT (\\\\Seen)`);
       if (action === "trash") {
         await imapCommand(socket, "M005", `UID STORE ${set} +X-GM-LABELS.SILENT (\\\\Trash)`);
