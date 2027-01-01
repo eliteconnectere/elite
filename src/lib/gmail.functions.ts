@@ -778,7 +778,7 @@ export const sendGmailMessage = createServerFn({ method: "POST" })
       failureStage = "loading_connected_gmail_profiles_and_usage";
       rows = await listProfileRows(context.userId, CONNECTOR_ID);
       // Enforce Inbox Cleanup exclusions for direct/browser Elite Engine sends too.
-      const { data: cleanupLocks, error: cleanupLockError } = await supabaseAdmin
+      const { data: cleanupLocks, error: cleanupLockError } = await (supabaseAdmin as any)
         .from("inbox_cleanup_profiles").select("gmail_profile_id")
         .eq("user_id", context.userId).eq("enabled", true);
       if (cleanupLockError && !["42P01", "PGRST205"].includes(String(cleanupLockError.code))) throw cleanupLockError;
