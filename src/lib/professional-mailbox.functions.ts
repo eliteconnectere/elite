@@ -59,7 +59,7 @@ export const getProfessionalMessage = createServerFn({ method: "POST" })
     const message = await fetchProfessionalMessage(profile.account_email, appPassword, data.folder, data.uid);
     return {
       id: String(message.uid), threadId: String(message.uid),
-      from: message.from, to: message.to, subject: message.subject,
+      from: message.from, replyTo: message.replyTo, to: message.to, subject: message.subject,
       date: message.date, messageIdHeader: message.messageId,
       references: message.references, body: message.body, snippet: message.snippet,
       isBounce: message.isBounce,
@@ -82,7 +82,7 @@ export const replyProfessionalMessage = createServerFn({ method: "POST" })
     const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
     const { fetchProfessionalMessage, sendProfessionalSmtpReply } = await import("@/worker/inboxCleanupMail");
     const original = await fetchProfessionalMessage(profile.account_email, appPassword, data.folder, data.uid);
-    const to = original.from;
+    const to = original.replyTo || original.from;
     if (!to) throw new Error("The original message has no sender address to reply to.");
     const subject = /^re:/i.test(original.subject) ? original.subject : "Re: " + original.subject;
     const references = [original.references, original.messageId].filter(Boolean).join(" ");
@@ -93,13 +93,13 @@ export const replyProfessionalMessage = createServerFn({ method: "POST" })
 
 export const updateProfessionalMessages = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { profileId: string; folder: string; messageIds?: string[]; action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" }) => {
+  .inputValidator((input: { profileId: string; folder: string; messageIds?: string[]; action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead" }) => {
     const profileId = String(input?.profileId ?? "").trim();
     const folder = String(input?.folder ?? "Inbox");
     const action = input?.action;
     const messageIds = Array.isArray(input?.messageIds) ? input.messageIds.slice(0, 100).map(String) : [];
-    if (!profileId || !FOLDERS.includes(folder as Folder) || !["read", "unread", "trash", "restore", "delete", "emptyTrash"].includes(action)) throw new Error("Choose a valid mailbox action.");
-    if (action !== "emptyTrash" && (!messageIds.length || messageIds.some((id) => !/^\\d+$/.test(id)))) throw new Error("Select at least one valid message.");
+    if (!profileId || !FOLDERS.includes(folder as Folder) || !["read", "unread", "trash", "restore", "delete", "emptyTrash", "markAllRead"].includes(action)) throw new Error("Choose a valid mailbox action.");
+    if (action !== "emptyTrash" && action !== "markAllRead" && (!messageIds.length || messageIds.some((id) => !/^\\d+$/.test(id)))) throw new Error("Select at least one valid message.");
     return { profileId, folder: folder as Folder, messageIds, action };
   })
   .handler(async ({ data, context }) => {
