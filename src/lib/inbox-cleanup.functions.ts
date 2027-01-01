@@ -74,10 +74,30 @@ export const saveInboxCleanupAppPassword = createServerFn({ method: "POST" })
       .eq("connector_id", "google_mail").maybeSingle();
     if (profileError) throw profileError;
     if (!profile) throw new Error("That Gmail profile does not belong to this account.");
+    // Verify credentials against Google's live SMTP and IMAP endpoints BEFORE persisting.
+    // The plaintext password remains server-side and is never logged or returned.
+    const { data: gmailProfile, error: emailError } = await db.from("gmail_profiles")
+      .select("account_email").eq("id", data.profileId).eq("user_id", context.userId).maybeSingle();
+    if (emailError) throw emailError;
+    const email = String(gmailProfile?.account_email ?? "").trim();
+    if (!email) throw new Error("This Gmail profile has no account email address.");
+    try {
+      const { verifyGmailSmtpLogin, inspectGmailMailbox } = await import("@/worker/inboxCleanupMail");
+      await verifyGmailSmtpLogin(email, data.appPassword);
+      await inspectGmailMailbox(email, data.appPassword);
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : "";
+      const reason = /timed out/i.test(detail)
+        ? "Google's mail server timed out. Check your connection and try again."
+        : /certificate|tls|socket|network|econn/i.test(detail)
+          ? "Could not establish a secure connection to Google. Try again shortly."
+          : "Google rejected this App Password or IMAP/SMTP access is unavailable. Check the code and Google Account settings.";
+      throw new Error(reason);
+    }
     const { encryptConnectionKey } = await import("@/server/connectionKeyCrypto");
     const ciphertext = encryptConnectionKey(data.appPassword);
     const { data: updated, error } = await db.from("inbox_cleanup_profiles")
-      .update({ app_password_ciphertext: ciphertext, connection_status: "not_configured", last_error: null, updated_at: new Date().toISOString() })
+      .update({ app_password_ciphertext: ciphertext, connection_status: "connected", last_checked_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() })
       .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId).eq("enabled", true)
       .select("gmail_profile_id");
     if (error) throw error;
