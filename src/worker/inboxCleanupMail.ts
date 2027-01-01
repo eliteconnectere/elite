@@ -6,12 +6,12 @@ export type ProfessionalMail = { uid: number; folder: string; from: string; repl
 function openTls(host: string, port: number) {
   return new Promise<TLSSocket>((resolve, reject) => {
     const socket = connect({ host, port, servername: host, rejectUnauthorized: true }, () => resolve(socket));
-    socket.setTimeout(20_000, () => socket.destroy(new Error("Mailbox connection timed out.")));
+    socket.setTimeout(45_000, () => socket.destroy(new Error("Mailbox connection timed out.")));
     socket.once("error", reject);
   });
 }
 
-function waitFor(socket: TLSSocket, predicate: (buffer: string) => boolean, timeoutMs = 12_000): Promise<string> {
+function waitFor(socket: TLSSocket, predicate: (buffer: string) => boolean, timeoutMs = 30_000): Promise<string> {
   return new Promise((resolve, reject) => {
     let buffer = "";
     const cleanup = () => { clearTimeout(timer); socket.off("data", onData); socket.off("error", onError); };
@@ -26,7 +26,7 @@ function waitFor(socket: TLSSocket, predicate: (buffer: string) => boolean, time
   });
 }
 
-function waitForBytes(socket: TLSSocket, predicate: (buffer: Buffer) => boolean, timeoutMs = 20_000): Promise<Buffer> {
+function waitForBytes(socket: TLSSocket, predicate: (buffer: Buffer) => boolean, timeoutMs = 45_000): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
