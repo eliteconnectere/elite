@@ -41,7 +41,14 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     } finally { setLoading(false); }
   }
 
-  useEffect(() => { void loadMessages(); }, [profileId, folder, refreshKey]);
+  useEffect(() => { void loadMessages(); }, [profileId, folder, refreshKey, query]);
+
+  // Refresh the visible mailbox every minute using real Gmail results.
+  useEffect(() => {
+    if (!profileId) return;
+    const timer = window.setInterval(() => { void loadMessages(); }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [profileId, folder, query]);
 
   async function openMessage(message: MailRow) {
     setBusy(true); setError(""); setNotice("");
@@ -74,7 +81,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     <div className="fixed inset-0 z-[110] flex min-h-[100dvh] flex-col overflow-hidden bg-background text-ink">
       <header className="flex shrink-0 items-center gap-3 border-b border-line bg-white px-4 py-3 sm:px-6">
         <button type="button" onClick={onBack} aria-label="Back to Feature Controls" className="grid size-10 shrink-0 place-items-center rounded-xl border border-line text-ink hover:bg-soft"><ArrowLeft className="size-4" /></button>
-        <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-brand">Elite Connectere · Feature Controls</p><h1 className="truncate text-[18px] font-bold">Professional</h1></div>
+        <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-brand">Elite Connectere · Sending Workspace</p><h1 className="truncate text-[18px] font-bold">Inbox</h1></div>
         <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading || !profileId} className="grid size-10 place-items-center rounded-xl border border-line text-ink disabled:opacity-40" aria-label="Refresh mailbox"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
       </header>
 
@@ -88,7 +95,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
           <div className="mt-4 grid grid-cols-3 gap-2 lg:grid-cols-1">
             {folders.map(({ name, icon: Icon }) => <button key={name} type="button" onClick={() => changeFolder(name)} className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-[12px] font-semibold transition-colors lg:justify-start ${folder === name ? "bg-brand-soft text-brand" : "text-ink-soft hover:bg-soft"}`}><Icon className="size-4" /><span>{name}</span></button>)}
           </div>
-          <p className="mt-4 rounded-xl bg-soft p-3 text-[10px] leading-relaxed text-ink-soft">Professional is independent of Inbox Cleanup. Both can use the same connected Gmail account.</p>
+          <p className="mt-4 rounded-xl bg-soft p-3 text-[10px] leading-relaxed text-ink-soft">Live mailbox view for your connected Gmail accounts. Messages and activity are loaded from Gmail, not generated campaign estimates.</p>
         </aside>
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -105,7 +112,12 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
 
           <div className="flex min-h-0 flex-1">
             <div className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
-              <div className="grid grid-cols-3 gap-2 border-b border-line bg-white p-3"><div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.length}</p><p className="text-[9px] text-ink-soft">Loaded</p></div><div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.unread).length}</p><p className="text-[9px] text-ink-soft">Unread</p></div><div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.isBounce).length}</p><p className="text-[9px] text-ink-soft">Bounces</p></div></div>
+              <div className="grid grid-cols-2 gap-2 border-b border-line bg-white p-3 sm:grid-cols-4">
+                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.length}</p><p className="text-[9px] text-ink-soft">Loaded</p></div>
+                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.unread).length}</p><p className="text-[9px] text-ink-soft">Unread</p></div>
+                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.isBounce).length}</p><p className="text-[9px] text-ink-soft">Bounces</p></div>
+                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => { const time = new Date(item.date).getTime(); return Number.isFinite(time) && time >= Date.now() - 60 * 60 * 1000; }).length}</p><p className="text-[9px] text-ink-soft">Received · last hour</p></div>
+              </div>
               {loading ? <div className="p-8 text-center text-[12px] text-ink-soft">Loading messages…</div> :
                 messages.length === 0 ? <div className="p-8 text-center text-[12px] text-ink-soft">{profileId ? "No messages found in this folder." : "Connect a Gmail account first."}</div> :
                 <div className="divide-y divide-line">{messages.map((message) => <button key={message.id} type="button" onClick={() => void openMessage(message)} className={`block w-full px-4 py-3 text-left transition-colors hover:bg-soft ${selected?.id === message.id ? "bg-brand-soft/50" : ""}`}>
