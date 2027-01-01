@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowLeft, Check, Download, Edit3, FileText, Mail, Plus, Trash2, Upload, Volume2 } from "lucide-react";
 import { playSendSound } from "../../lib/sounds";
 import type { AppSettings } from "./settings";
+import type { GmailProfile } from "../../lib/gmail.functions";
 import type { CampaignExecution, PlannerItem, SmartFillSet } from "../workspace/persist";
 
 type StudioId = "smartFill" | "tracker" | "planner" | "activity" | "sending" | "nightMode";
@@ -12,6 +13,7 @@ type Props = {
   canCustomize?: boolean;
   onUpgrade?: () => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
+  gmailProfiles?: GmailProfile[];
   smartFillHistory: SmartFillSet[];
   setSmartFillHistory: (next: SmartFillSet[]) => void;
   campaignHistory?: { date: string; sent: number }[];
@@ -61,7 +63,7 @@ function Section({ title, description, children }: { title: string; description?
   return <section className="card-shell space-y-3 rounded-[1.75rem] border border-white/45 bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_12px_30px_rgba(15,23,42,0.08)] backdrop-blur-xl supports-[backdrop-filter]:bg-white/25"><div><h2 className="text-[14px] font-bold text-ink">{title}</h2>{description && <p className="mt-1 text-[12px] leading-snug text-ink-soft">{description}</p>}</div>{children}</section>;
 }
 
-export function FeatureStudios({ studio, settings, updateSettings, canCustomize = false, onUpgrade = () => {}, smartFillHistory, setSmartFillHistory, planner, setPlanner, activity, campaignHistory = [], campaignRuns = [], sentRecipientCount = 0, onBack, onDisableActivity, onImportRecipients, initialCampaignFilter = "all", initialActivityFilter = "all", initialCampaignRunId }: Props) {
+export function FeatureStudios({ studio, settings, updateSettings, gmailProfiles = [], canCustomize = false, onUpgrade = () => {}, smartFillHistory, setSmartFillHistory, planner, setPlanner, activity, campaignHistory = [], campaignRuns = [], sentRecipientCount = 0, onBack, onDisableActivity, onImportRecipients, initialCampaignFilter = "all", initialActivityFilter = "all", initialCampaignRunId }: Props) {
   if (studio === "smartFill") return <SmartFillStudio {...{ settings, updateSettings, smartFillHistory, setSmartFillHistory, onBack, ...(onImportRecipients ? { onImportRecipients } : {}) }} />;
   if (studio === "planner") return <PlannerStudio {...{ planner, setPlanner, onBack }} />;
   if (studio === "tracker" || studio === "activity") return <CampaignActivityCentre {...{ campaignHistory, campaignRuns, sentRecipientCount, activity, settings, updateSettings, onBack, onDisableActivity, initialCampaignFilter, initialActivityFilter, ...(initialCampaignRunId ? { initialCampaignRunId } : {}) }} />
@@ -205,6 +207,31 @@ function SendingStudio({ settings, updateSettings, onBack }: Pick<Props, "settin
     </Section>
     <Section title="Visible sending modes" description="Choose which sending modes appear in the workspace. Multi-Recipient uses real Gmail API delivery and shares campaign progress and Gmail profile usage with Elite Engine.">
       <div className="space-y-2">{([["both", "Standard + Elite Engine", "Show Standard and Elite Engine"], ["standard", "Standard only", "Show Standard mode"], ["elite", "Elite Engine only", "Show Elite Engine"], ["group", "Multi-Recipient only", "Show Multi-Recipient sending"], ["all", "Show all three", "Standard, Elite Engine and Multi-Recipient"]] as const).map(([value, label, description]) => <button key={value} onClick={() => updateSettings({ sendingMode: value })} className={`flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 text-left ${settings.sendingMode === value ? "border-brand bg-brand-soft" : "border-line"}`}><span className={`flex size-5 items-center justify-center rounded-full border ${settings.sendingMode === value ? "border-brand bg-brand text-white" : "border-line"}`}>{settings.sendingMode === value && <Check className="size-3" />}</span><span><span className="block text-[13px] font-semibold text-ink">{label}</span><span className="block text-[11px] text-ink-soft">{description}</span></span></button>)}</div>
+    </Section>
+    <Section title="Inbox Cleanup Mode" description="Reuse Gmail profiles already connected to this Elite Connectere account. No additional Gmail connection is requested.">
+      <div className="flex items-center justify-between gap-3">
+        <div><p className="text-[13px] font-semibold text-ink">Enable Inbox Cleanup Mode</p><p className="text-[11px] text-ink-soft">Make the cleanup workspace available.</p></div>
+        <button type="button" role="switch" aria-checked={settings.inboxCleanup.enabled} onClick={() => updateSettings({ inboxCleanup: { ...settings.inboxCleanup, enabled: !settings.inboxCleanup.enabled } })} className={`relative h-7 w-12 shrink-0 rounded-full ${settings.inboxCleanup.enabled ? "bg-brand" : "bg-line"}`}><span className={`absolute top-1 size-5 rounded-full bg-white transition-all ${settings.inboxCleanup.enabled ? "left-6" : "left-1"}`} /></button>
+      </div>
+      <div className="space-y-2">
+        <p className="text-[12px] font-semibold text-ink">Existing connected Gmail profiles</p>
+        {gmailProfiles.length === 0 ? <p className="rounded-xl bg-soft p-3 text-[11px] text-ink-soft">No Gmail profiles are connected yet. Connect profiles through the existing workspace Gmail section; this feature will reuse them.</p> : gmailProfiles.map(profile => {
+          const selected = settings.inboxCleanup.profileIds.includes(profile.id);
+          return <button type="button" key={profile.id} onClick={() => updateSettings({ inboxCleanup: { ...settings.inboxCleanup, profileIds: selected ? settings.inboxCleanup.profileIds.filter(id => id !== profile.id) : [...settings.inboxCleanup.profileIds, profile.id] } })} className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 text-left ${selected ? "border-brand bg-brand-soft" : "border-line"}`}>
+            <span className={`flex size-5 items-center justify-center rounded-full border ${selected ? "border-brand bg-brand text-white" : "border-line"}`}>{selected && <Check className="size-3" />}</span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-[12px] font-semibold text-ink">{profile.email}</span><span className="text-[10px] text-ink-soft">{profile.exhausted ? "At current sending limit" : "Connected Gmail profile"}</span></span>
+          </button>;
+        })}
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {([["dailyStart", "Start/day", 1, 25], ["dailyIncrease", "Increase/day", 0, 10], ["dailyMaximum", "Maximum/day", 1, 100]] as const).map(([key, label, min, max]) => <label key={key} className="min-w-0"><span className="mb-1 block text-[10px] font-semibold text-ink-soft">{label}</span><input type="number" min={min} max={max} value={settings.inboxCleanup[key]} onChange={event => updateSettings({ inboxCleanup: { ...settings.inboxCleanup, [key]: Math.max(min, Math.min(max, Number(event.target.value) || min)) } })} className="min-h-10 w-full rounded-xl border border-line bg-white px-2 text-[13px] text-ink" /></label>)}
+      </div>
+      <div><p className="mb-2 text-[12px] font-semibold text-ink">Active days</p><div className="grid grid-cols-7 gap-1">{(["S","M","T","W","T","F","S"] as const).map((day, index) => <button type="button" key={index} aria-pressed={settings.inboxCleanup.activeDays.includes(index)} onClick={() => updateSettings({ inboxCleanup: { ...settings.inboxCleanup, activeDays: settings.inboxCleanup.activeDays.includes(index) ? settings.inboxCleanup.activeDays.filter(value => value !== index) : [...settings.inboxCleanup.activeDays, index].sort() } })} className={`min-h-10 rounded-lg border text-[11px] font-bold ${settings.inboxCleanup.activeDays.includes(index) ? "border-brand bg-brand-soft text-brand" : "border-line text-ink-soft"}`}>{day}</button>)}</div></div>
+      <div className="grid grid-cols-2 gap-2">
+        <label><span className="mb-1 block text-[10px] font-semibold text-ink-soft">Starts (hour)</span><input type="number" min="0" max="23" value={settings.inboxCleanup.startHour} onChange={event => updateSettings({ inboxCleanup: { ...settings.inboxCleanup, startHour: Math.max(0, Math.min(23, Number(event.target.value) || 0)) } })} className="min-h-10 w-full rounded-xl border border-line bg-white px-3 text-[13px]" /></label>
+        <label><span className="mb-1 block text-[10px] font-semibold text-ink-soft">Ends (hour)</span><input type="number" min="1" max="24" value={settings.inboxCleanup.endHour} onChange={event => updateSettings({ inboxCleanup: { ...settings.inboxCleanup, endHour: Math.max(1, Math.min(24, Number(event.target.value) || 1)) } })} className="min-h-10 w-full rounded-xl border border-line bg-white px-3 text-[13px]" /></label>
+      </div>
+      <p className="rounded-xl bg-soft p-3 text-[11px] leading-snug text-ink-soft">These are saved configuration preferences. The cloud dashboard will report active only after a real worker handoff and health check. No artificial opens/replies or spam-label manipulation is performed.</p>
     </Section>
     <Section title="Multi-Recipient recipient privacy" description="BCC is the default so recipients cannot see one another. CC visibly lists recipients to every recipient.">
       <div className="grid grid-cols-2 gap-2">{(["bcc", "cc"] as const).map((value) => <button key={value} type="button" onClick={() => updateSettings({ groupVisibility: value })} className={`min-h-12 rounded-xl border text-[13px] font-semibold ${settings.groupVisibility === value ? "border-brand bg-brand-soft text-brand" : "border-line text-ink"}`}>{value.toUpperCase()} {settings.groupVisibility === value ? "✓" : ""}</button>)}</div>
