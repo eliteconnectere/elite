@@ -133,7 +133,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
 
           <div className="flex min-h-0 flex-1">
             <div className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
-              <div className="flex flex-wrap items-center gap-2 border-b border-line bg-white p-3">
+              <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-white p-3 shadow-sm">
                 <label className="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" checked={messages.length > 0 && selectedIds.length === messages.length} onChange={(event) => setSelectedIds(event.target.checked ? messages.map((item) => item.id) : [])} /> Select loaded</label>
                 <span className="text-[10px] text-ink-soft">{selectedIds.length} selected · latest 30 shown</span><button type="button" disabled={actionBusy || loading} onClick={() => void runMailboxAction("markAllRead")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark all read</button>
                 <div className="flex flex-wrap gap-1.5">
