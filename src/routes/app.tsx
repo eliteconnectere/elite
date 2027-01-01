@@ -3,7 +3,7 @@ import { FeatureAvatar } from "@/components/FeatureAvatar";
 import { AccountDetailsPanel } from "@/components/AccountDetailsPanel";
 import { Studio, TargetValue } from "@/features/settings/Studio";
 import { FeatureStudios } from "@/features/settings/FeatureStudios";
-import { InboxCleanupPasswordSetup } from "@/features/settings/InboxCleanupPassword";
+import { InboxCleanupStudio } from "@/features/settings/InboxCleanupStudio";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -177,7 +177,7 @@ import { ExpiryReminder } from "@/features/billing/ExpiryReminder";
 import { PromoChip } from "@/features/billing/PromoChip";
 import { CampaignTimerChip } from "@/features/campaign/CampaignTimerChip";
 import { ErrorGuideHost, showErrorGuide } from "@/features/workspace/ErrorGuide";
-type AppMenuView = "root" | "log" | "planner" | "settings" | "scope" | "history" | "notifications" | "campaignProtection" | "backgroundWorker" | "tools" | "shortcuts" | "appearance" | "subscription" | "accountDetails";
+type AppMenuView = "root" | "log" | "planner" | "settings" | "inboxCleanup" | "scope" | "history" | "notifications" | "campaignProtection" | "backgroundWorker" | "tools" | "shortcuts" | "appearance" | "subscription" | "accountDetails";
 
 
 export const Route = createFileRoute("/app")({
@@ -1075,7 +1075,7 @@ function Workspace() {
   const [menuView, setMenuView] = useState<AppMenuView>(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem("ec.refresh-ui-state") || "null");
-      const allowed = ["root","log","planner","settings","scope","history","notifications","campaignProtection","backgroundWorker","tools","appearance","subscription","accountDetails"];
+      const allowed = ["root","log","planner","settings","inboxCleanup","scope","history","notifications","campaignProtection","backgroundWorker","tools","appearance","subscription","accountDetails"];
       return allowed.includes(saved?.menuView) ? saved.menuView : "root";
     } catch { return "root"; }
   });
@@ -4580,8 +4580,8 @@ function removeCategory(kind: "duplicate" | "risky") {
               onClick={() => setPanel("none")}
               className="fixed inset-0 z-10 cursor-default bg-ink/5"
             />
-            <div className={`pointer-events-none fixed z-20 mx-auto ${menuView === "accountDetails" || menuView === "subscription" || menuView === "backgroundWorker" ? "inset-0 z-50 max-w-none px-0" : "inset-x-0 top-[54px] max-w-xl px-4"}`}>
-              <div data-ec-menu-scroll="true" className={`pointer-events-auto overflow-y-auto overscroll-contain bg-white ${menuView === "accountDetails" || menuView === "subscription" || menuView === "backgroundWorker" ? "h-[100dvh] w-screen max-w-none max-h-[100dvh] overflow-x-hidden rounded-none border-0 shadow-none" : "ml-auto max-h-[calc(100dvh-70px)] w-[74%] origin-top-right animate-scale-in rounded-2xl border border-line shadow-[0_18px_44px_-26px_oklch(0.31_0.128_268/28%)]"}`}>
+            <div className={`pointer-events-none fixed z-20 mx-auto ${menuView === "accountDetails" || menuView === "subscription" || menuView === "backgroundWorker" || menuView === "inboxCleanup" ? "inset-0 z-50 max-w-none px-0" : "inset-x-0 top-[54px] max-w-xl px-4"}`}>
+              <div data-ec-menu-scroll="true" className={`pointer-events-auto overflow-y-auto overscroll-contain bg-white ${menuView === "accountDetails" || menuView === "subscription" || menuView === "backgroundWorker" || menuView === "inboxCleanup" ? "h-[100dvh] w-screen max-w-none max-h-[100dvh] overflow-x-hidden rounded-none border-0 shadow-none" : "ml-auto max-h-[calc(100dvh-70px)] w-[74%] origin-top-right animate-scale-in rounded-2xl border border-line shadow-[0_18px_44px_-26px_oklch(0.31_0.128_268/28%)]"}`}>
                                 {menuView === "root" && (
                   <div className="animate-fade-in">
                     <p className="label-caps px-3.5 py-2.5">Workspace menu</p>
@@ -4731,19 +4731,30 @@ function removeCategory(kind: "duplicate" | "risky") {
                           {applicationSearchResults.length === 0 && <p className="px-2 py-2 text-[12px] text-ink-soft">No matching destinations. Try describing what you want to do, or ask Rex in your own words.</p>}
                         </div>
                       )}
-                      <section className="mx-3 my-3 space-y-3 rounded-2xl border border-line bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)]">
+                      <section className="mx-3 my-3 rounded-2xl border border-line bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.05)]">
                         <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0"><p className="text-[13px] font-bold text-ink">Inbox Cleanup Mode</p><p className="mt-1 text-[11px] leading-relaxed text-ink-soft">Peer-to-peer inbox readiness and deliverability monitoring. Configure it here in Settings.</p></div>
-                          <Toggle on={settings.inboxCleanup.enabled} onClick={() => { const enabled = !settings.inboxCleanup.enabled; const profileIds = settings.inboxCleanup.profileIds; updateSettings({ inboxCleanup: { ...settings.inboxCleanup, enabled } }); void syncInboxCleanupProfiles({ data: { enabled, profileIds, schedule: { activeDays: settings.inboxCleanup.activeDays, startHour: settings.inboxCleanup.startHour, endHour: settings.inboxCleanup.endHour, dailyStart: settings.inboxCleanup.dailyStart, dailyIncrease: settings.inboxCleanup.dailyIncrease, dailyMaximum: settings.inboxCleanup.dailyMaximum, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" } } }).catch((error) => { updateSettings({ inboxCleanup: { ...settings.inboxCleanup, enabled: settings.inboxCleanup.enabled } }); toast.error(error instanceof Error ? error.message : "Inbox Cleanup profile locks could not be saved."); }); }} />
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-bold text-ink">Inbox Cleanup Mode</p>
+                            <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">Reserve selected Gmail profiles for scheduled inbox monitoring and keep them out of bulk campaigns.</p>
+                          </div>
+                          <Toggle on={settings.inboxCleanup.enabled} onClick={() => {
+                            const previous = settings.inboxCleanup;
+                            const enabled = !previous.enabled;
+                            const next = { ...previous, enabled };
+                            updateSettings({ inboxCleanup: next });
+                            void syncInboxCleanupProfiles({ data: {
+                              enabled, profileIds: next.profileIds,
+                              schedule: { activeDays: next.activeDays, startHour: next.startHour, endHour: next.endHour, dailyStart: next.dailyStart, dailyIncrease: next.dailyIncrease, dailyMaximum: next.dailyMaximum, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" },
+                            } }).catch((error) => {
+                              updateSettings({ inboxCleanup: previous });
+                              toast.error(error instanceof Error ? error.message : "Inbox Cleanup profile locks could not be saved.");
+                            });
+                            if (enabled) setMenuView("inboxCleanup");
+                          }} />
                         </div>
-                        <div className="rounded-xl bg-soft p-3"><p className="text-[11px] font-semibold text-ink">Existing connected Gmail profiles</p><p className="mt-0.5 text-[10px] text-ink-soft">Select profiles already connected to Elite Connectere. No duplicate Google connection is created here.</p><div className="mt-2 space-y-1.5">
-                          {profiles.length === 0 ? <p className="text-[11px] text-ink-soft">No connected Gmail profiles found.</p> : profiles.map(profile => { const selected = settings.inboxCleanup.profileIds.includes(profile.id); return <label key={profile.id} className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-white px-2.5"><input type="checkbox" checked={selected} onChange={() => { const profileIds = selected ? settings.inboxCleanup.profileIds.filter(id => id !== profile.id) : [...settings.inboxCleanup.profileIds, profile.id]; updateSettings({ inboxCleanup: { ...settings.inboxCleanup, profileIds } }); void syncInboxCleanupProfiles({ data: { enabled: settings.inboxCleanup.enabled, profileIds, schedule: { activeDays: settings.inboxCleanup.activeDays, startHour: settings.inboxCleanup.startHour, endHour: settings.inboxCleanup.endHour, dailyStart: settings.inboxCleanup.dailyStart, dailyIncrease: settings.inboxCleanup.dailyIncrease, dailyMaximum: settings.inboxCleanup.dailyMaximum, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" } } }).catch((error) => { updateSettings({ inboxCleanup: { ...settings.inboxCleanup, profileIds: settings.inboxCleanup.profileIds } }); toast.error(error instanceof Error ? error.message : "Inbox Cleanup profile locks could not be saved."); }); }} className="size-4 accent-brand" /><span className="min-w-0 truncate text-[11px] font-semibold text-ink">{profile.email}</span></label>; })}
-                          {settings.inboxCleanup.enabled && settings.inboxCleanup.profileIds.map(id => { const profile = profiles.find(item => item.id === id); return profile ? <InboxCleanupPasswordSetup key={profile.id} profileId={profile.id} email={profile.email} enabled={true} /> : null; })}
-                        </div></div>
-                        <div className="grid grid-cols-3 gap-2">{([["dailyStart","Checks/day start",1,25],["dailyIncrease","Daily check increase",0,10],["dailyMaximum","Max checks/day",1,100]] as const).map(([key,label,min,max]) => <label key={key} className="min-w-0"><span className="mb-1 block text-[10px] font-semibold text-ink-soft">{label}</span><input type="number" min={min} max={max} value={settings.inboxCleanup[key]} onChange={event => { const next = { ...settings.inboxCleanup, [key]: Math.max(min, Math.min(max, Number(event.target.value) || min)) }; updateSettings({ inboxCleanup: next }); persistInboxCleanupSchedule(next); }} className="min-h-10 w-full rounded-lg border border-line bg-white px-2 text-[12px] text-ink" /></label>)}</div>
-                        <div><p className="mb-1.5 text-[11px] font-semibold text-ink">Active days</p><div className="grid grid-cols-7 gap-1">{(["S","M","T","W","T","F","S"] as const).map((day,index) => <button type="button" key={index} aria-pressed={settings.inboxCleanup.activeDays.includes(index)} onClick={() => { const next = { ...settings.inboxCleanup, activeDays: settings.inboxCleanup.activeDays.includes(index) ? settings.inboxCleanup.activeDays.filter(value => value !== index) : [...settings.inboxCleanup.activeDays,index].sort() }; updateSettings({ inboxCleanup: next }); persistInboxCleanupSchedule(next); }} className={"min-h-9 rounded-lg border text-[10px] font-bold " + (settings.inboxCleanup.activeDays.includes(index) ? "border-brand bg-brand-soft text-brand" : "border-line text-ink-soft")}>{day}</button>)}</div></div>
-                        <div className="grid grid-cols-2 gap-2"><label className="min-w-0"><span className="mb-1 block text-[10px] font-semibold text-ink-soft">Start time</span><input type="time" value={String(settings.inboxCleanup.startHour).padStart(2,"0")+":00"} onChange={event => { const next = { ...settings.inboxCleanup, startHour: Number(event.target.value.slice(0,2)) }; updateSettings({ inboxCleanup: next }); persistInboxCleanupSchedule(next); }} className="min-h-10 w-full rounded-lg border border-line bg-white px-2 text-[12px] text-ink" /></label><label className="min-w-0"><span className="mb-1 block text-[10px] font-semibold text-ink-soft">End time</span><input type="time" value={String(settings.inboxCleanup.endHour).padStart(2,"0")+":00"} onChange={event => { const next = { ...settings.inboxCleanup, endHour: Number(event.target.value.slice(0,2)) }; updateSettings({ inboxCleanup: next }); persistInboxCleanupSchedule(next); }} className="min-h-10 w-full rounded-lg border border-line bg-white px-2 text-[12px] text-ink" /></label></div>
-                        <p className="text-[10px] leading-relaxed text-ink-soft">Schedule preferences are saved to this account. Live inbox placement, SMTP/IMAP mailbox connections, and cloud-worker activity are not available yet; no network activity or mailbox changes run from this control.</p>
+                        <button type="button" onClick={() => setMenuView("inboxCleanup")} className="mt-3 flex min-h-11 w-full items-center justify-between rounded-xl border border-brand/25 bg-brand-soft px-3.5 text-left text-[12px] font-bold text-brand hover:bg-brand/10">
+                          <span>Open Inbox Cleanup Studio</span><span aria-hidden="true">→</span>
+                        </button>
                       </section>
                       <MenuRow
                         icon={ShieldCheck}
@@ -4913,6 +4924,52 @@ function removeCategory(kind: "duplicate" | "risky") {
                       />
                     </div>
                   </div>
+                )}
+
+                {menuView === "inboxCleanup" && (
+                  <InboxCleanupStudio
+                    profiles={profiles.map((profile) => ({ id: profile.id, email: profile.email }))}
+                    enabled={settings.inboxCleanup.enabled}
+                    profileIds={settings.inboxCleanup.profileIds}
+                    schedule={{
+                      activeDays: settings.inboxCleanup.activeDays,
+                      startHour: settings.inboxCleanup.startHour,
+                      endHour: settings.inboxCleanup.endHour,
+                      dailyStart: settings.inboxCleanup.dailyStart,
+                      dailyIncrease: settings.inboxCleanup.dailyIncrease,
+                      dailyMaximum: settings.inboxCleanup.dailyMaximum,
+                    }}
+                    onClose={() => setMenuView("settings")}
+                    onEnabledChange={(enabled) => {
+                      const previous = settings.inboxCleanup;
+                      const next = { ...previous, enabled };
+                      updateSettings({ inboxCleanup: next });
+                      void syncInboxCleanupProfiles({ data: {
+                        enabled, profileIds: next.profileIds,
+                        schedule: { activeDays: next.activeDays, startHour: next.startHour, endHour: next.endHour, dailyStart: next.dailyStart, dailyIncrease: next.dailyIncrease, dailyMaximum: next.dailyMaximum, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" },
+                      } }).catch((error) => {
+                        updateSettings({ inboxCleanup: previous });
+                        toast.error(error instanceof Error ? error.message : "Inbox Cleanup setting could not be saved.");
+                      });
+                    }}
+                    onProfileIdsChange={(profileIds) => {
+                      const previous = settings.inboxCleanup;
+                      const next = { ...previous, profileIds };
+                      updateSettings({ inboxCleanup: next });
+                      void syncInboxCleanupProfiles({ data: {
+                        enabled: next.enabled, profileIds,
+                        schedule: { activeDays: next.activeDays, startHour: next.startHour, endHour: next.endHour, dailyStart: next.dailyStart, dailyIncrease: next.dailyIncrease, dailyMaximum: next.dailyMaximum, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" },
+                      } }).catch((error) => {
+                        updateSettings({ inboxCleanup: previous });
+                        toast.error(error instanceof Error ? error.message : "Inbox Cleanup profile selection could not be saved.");
+                      });
+                    }}
+                    onScheduleChange={(schedule) => {
+                      const next = { ...settings.inboxCleanup, ...schedule };
+                      updateSettings({ inboxCleanup: next });
+                      persistInboxCleanupSchedule(next);
+                    }}
+                  />
                 )}
 
                 {menuView === "shortcuts" && (
