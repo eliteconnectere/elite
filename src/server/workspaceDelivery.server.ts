@@ -295,7 +295,7 @@ async function chooseProfile(
   if (!rows.length) return { none: "no_profiles" };
   // Inbox Cleanup exclusions are enforced here in the worker, not just in the UI.
   // If the lock table cannot be read, fail closed rather than sending from a locked profile.
-  const { data: cleanupLocks, error: cleanupLockError } = await deps.db
+  const { data: cleanupLocks, error: cleanupLockError } = await (deps.db as any)
     .from("inbox_cleanup_profiles").select("gmail_profile_id")
     .eq("user_id", owner.userId).eq("enabled", true);
   if (cleanupLockError && !["42P01", "PGRST205"].includes(String(cleanupLockError.code))) throw cleanupLockError;
