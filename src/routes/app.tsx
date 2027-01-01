@@ -7859,7 +7859,6 @@ function removeCategory(kind: "duplicate" | "risky") {
     {...(featureStudioFilter.runId ? { initialCampaignRunId: featureStudioFilter.runId } : {})}
     studio={featureStudio}
     settings={settings}
-    gmailProfiles={profiles}
     updateSettings={(patch) => {
       if (patch.sendingMode) {
         const nextMode = patch.sendingMode;
