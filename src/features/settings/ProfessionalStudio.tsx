@@ -37,7 +37,6 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     try {
       const result = await listProfessionalMessages({ data: { profileId, folder, query } });
       setMessages(result.messages);
-      setSelectedIds([]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Mailbox could not be loaded.");
       setMessages([]);
@@ -77,7 +76,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     finally { setReplyBusy(false); }
   }
 
-  function changeProfile(id: string) { setProfileId(id); setSelected(null); setError(""); }
+  function changeProfile(id: string) { setProfileId(id); setSelected(null); setSelectedIds([]); setError(""); }
   function changeFolder(name: Folder) { setFolder(name); setSelected(null); setSelectedIds([]); }
 
   async function runMailboxAction(action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead") {
