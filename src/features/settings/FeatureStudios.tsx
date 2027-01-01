@@ -1,9 +1,7 @@
 import { useState } from "react";
-import { ProfessionalStudio } from "@/features/settings/ProfessionalStudio";
 import { ArrowLeft, Check, Download, Edit3, FileText, Mail, Plus, Trash2, Upload, Volume2 } from "lucide-react";
 import { playSendSound } from "../../lib/sounds";
 import type { AppSettings } from "./settings";
-import type { GmailProfile } from "../../lib/gmail.functions";
 import type { CampaignExecution, PlannerItem, SmartFillSet } from "../workspace/persist";
 
 type StudioId = "smartFill" | "tracker" | "planner" | "activity" | "sending" | "nightMode";
@@ -14,7 +12,6 @@ type Props = {
   canCustomize?: boolean;
   onUpgrade?: () => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
-  gmailProfiles?: GmailProfile[];
   smartFillHistory: SmartFillSet[];
   setSmartFillHistory: (next: SmartFillSet[]) => void;
   campaignHistory?: { date: string; sent: number }[];
@@ -193,9 +190,7 @@ function NightModeStudio({ settings, updateSettings, onBack }: Pick<Props, "sett
   </Shell>;
 }
 
-function SendingStudio({ settings, updateSettings, onBack, gmailProfiles = [] }: Pick<Props, "settings" | "updateSettings" | "onBack" | "gmailProfiles">) {
-  const [professionalOpen, setProfessionalOpen] = useState(false);
-  if (professionalOpen) return <ProfessionalStudio profiles={gmailProfiles} onBack={() => setProfessionalOpen(false)} />;
+function SendingStudio({ settings, updateSettings, onBack }: Pick<Props, "settings" | "updateSettings" | "onBack">) {
   const sounds = [
     ["air-swish", "Air swish", "A smooth, quick pass through the air"],
     ["air-swish-long", "Air swish — long glide", "A longer, deeper glide through the air"],
@@ -210,12 +205,6 @@ function SendingStudio({ settings, updateSettings, onBack, gmailProfiles = [] }:
     </Section>
     <Section title="Visible sending modes" description="Choose which sending modes appear in the workspace. Multi-Recipient uses real Gmail API delivery and shares campaign progress and Gmail profile usage with Elite Engine.">
       <div className="space-y-2">{([["both", "Standard + Elite Engine", "Show Standard and Elite Engine"], ["standard", "Standard only", "Show Standard mode"], ["elite", "Elite Engine only", "Show Elite Engine"], ["group", "Multi-Recipient only", "Show Multi-Recipient sending"], ["all", "Show all three", "Standard, Elite Engine and Multi-Recipient"]] as const).map(([value, label, description]) => <button key={value} onClick={() => updateSettings({ sendingMode: value })} className={`flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 text-left ${settings.sendingMode === value ? "border-brand bg-brand-soft" : "border-line"}`}><span className={`flex size-5 items-center justify-center rounded-full border ${settings.sendingMode === value ? "border-brand bg-brand text-white" : "border-line"}`}>{settings.sendingMode === value && <Check className="size-3" />}</span><span><span className="block text-[13px] font-semibold text-ink">{label}</span><span className="block text-[11px] text-ink-soft">{description}</span></span></button>)}</div>
-    </Section>
-    <Section title="Professional mailbox" description="Open the connected Gmail workspace to read messages, review delivery bounces and reply from your account.">
-      <button type="button" onClick={() => setProfessionalOpen(true)} className="flex min-h-12 w-full items-center justify-between rounded-xl border border-line bg-white px-3 text-left text-[12.5px] font-semibold text-ink hover:border-brand">
-        <span className="flex items-center gap-2"><Mail className="size-4 text-brand" /> Open Professional mailbox</span>
-        <span className="text-brand">Open →</span>
-      </button>
     </Section>
     <Section title="Multi-Recipient recipient privacy" description="BCC is the default so recipients cannot see one another. CC visibly lists recipients to every recipient.">
       <div className="grid grid-cols-2 gap-2">{(["bcc", "cc"] as const).map((value) => <button key={value} type="button" onClick={() => updateSettings({ groupVisibility: value })} className={`min-h-12 rounded-xl border text-[13px] font-semibold ${settings.groupVisibility === value ? "border-brand bg-brand-soft text-brand" : "border-line text-ink"}`}>{value.toUpperCase()} {settings.groupVisibility === value ? "✓" : ""}</button>)}</div>
