@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { encryptConnectionKey } from "@/server/connectionKeyCrypto";
 
 /** Persist the selected profiles as an authoritative bulk-sending exclusion list. */
 export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
@@ -35,4 +36,49 @@ export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
       if (insertError) throw insertError;
     }
     return { ok: true as const, lockedProfileIds: selected };
+  });
+
+
+/** Store a Google App Password encrypted on the server; never return or log it. */
+export const saveInboxCleanupAppPassword = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { profileId: string; appPassword: string }) => {
+    const profileId = String(input?.profileId ?? "").trim();
+    const appPassword = String(input?.appPassword ?? "").replace(/\\s+/g, "");
+    if (!profileId) throw new Error("Choose a Gmail profile first.");
+    if (!/^[A-Za-z0-9]{16}$/.test(appPassword)) {
+      throw new Error("Enter the 16-character Google App Password. Remove spaces; it is not a 16-digit number.");
+    }
+    return { profileId, appPassword };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const { data: profile, error: profileError } = await db.from("gmail_profiles")
+      .select("id").eq("id", data.profileId).eq("user_id", context.userId)
+      .eq("connector_id", "google_mail").maybeSingle();
+    if (profileError) throw profileError;
+    if (!profile) throw new Error("That Gmail profile does not belong to this account.");
+    const ciphertext = encryptConnectionKey(data.appPassword);
+    const { error } = await db.from("inbox_cleanup_profiles")
+      .update({ app_password_ciphertext: ciphertext, connection_status: "not_configured", last_error: null, updated_at: new Date().toISOString() })
+      .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId).eq("enabled", true);
+    if (error) throw error;
+    return { ok: true as const };
+  });
+
+export const removeInboxCleanupAppPassword = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { profileId: string }) => {
+    const profileId = String(input?.profileId ?? "").trim();
+    if (!profileId) throw new Error("Choose a Gmail profile first.");
+    return { profileId };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await (supabaseAdmin as any).from("inbox_cleanup_profiles")
+      .update({ app_password_ciphertext: null, connection_status: "not_configured", last_error: null, updated_at: new Date().toISOString() })
+      .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId);
+    if (error) throw error;
+    return { ok: true as const };
   });
