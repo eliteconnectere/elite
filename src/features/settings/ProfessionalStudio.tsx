@@ -80,13 +80,13 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   function changeProfile(id: string) { setProfileId(id); setSelected(null); setError(""); }
   function changeFolder(name: Folder) { setFolder(name); setSelected(null); setSelectedIds([]); }
 
-  async function runMailboxAction(action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash") {
-    if (!profileId || actionBusy || (action !== "emptyTrash" && selectedIds.length === 0)) return;
+  async function runMailboxAction(action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead") {
+    if (!profileId || actionBusy || (action !== "emptyTrash" && action !== "markAllRead" && selectedIds.length === 0)) return;
     if ((action === "delete" || action === "emptyTrash") && !window.confirm(action === "emptyTrash" ? "Permanently delete everything currently in Trash? This cannot be undone." : "Permanently delete the selected messages? This cannot be undone.")) return;
     setActionBusy(true); setError(""); setNotice("");
     try {
       const result = await updateProfessionalMessages({ data: { profileId, folder, messageIds: selectedIds, action } });
-      setNotice(action === "emptyTrash" ? `Trash emptied. ${result.updated} messages permanently deleted.` : `Updated ${result.updated} message(s).`);
+      setNotice(action === "emptyTrash" ? `Trash emptied. ${result.updated} messages permanently deleted.` : action === "markAllRead" ? `Marked ${result.updated} messages as read.` : `Updated ${result.updated} message(s).`);
       setSelectedIds([]);
       setSelected(null);
       setRefreshKey((value) => value + 1);
@@ -135,7 +135,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
             <div className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
               <div className="flex flex-wrap items-center gap-2 border-b border-line bg-white p-3">
                 <label className="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" checked={messages.length > 0 && selectedIds.length === messages.length} onChange={(event) => setSelectedIds(event.target.checked ? messages.map((item) => item.id) : [])} /> Select loaded</label>
-                <span className="text-[10px] text-ink-soft">{selectedIds.length} selected · latest 30 loaded</span>
+                <span className="text-[10px] text-ink-soft">{selectedIds.length} selected · latest 30 shown</span><button type="button" disabled={actionBusy || loading} onClick={() => void runMailboxAction("markAllRead")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark all read</button>
                 <div className="flex flex-wrap gap-1.5">
                   <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("read")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark read</button>
                   <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("unread")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark unread</button>
