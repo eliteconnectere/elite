@@ -37,6 +37,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   const [profileId, setProfileId] = useState(profiles[0]?.id ?? "");
   const [folder, setFolder] = useState<Folder>("Inbox");
   const [query, setQuery] = useState("");
+  const [searchDraft, setSearchDraft] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [selected, setSelected] = useState<MailDetail | null>(null);
   const [reply, setReply] = useState("");
@@ -108,6 +109,11 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       }
     }
   }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(searchDraft), 350);
+    return () => window.clearTimeout(timer);
+  }, [searchDraft]);
 
   useEffect(() => {
     setSelectedIds([]); setSelected(null);
@@ -225,9 +231,9 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex shrink-0 items-center gap-3 border-b border-line bg-white px-4 py-3">
             <div className="min-w-0 flex-1"><h2 className="text-[15px] font-bold">{folder}</h2><p className="truncate text-[11px] text-ink-soft">{activeProfile?.email ?? "Connect a Gmail account to begin"}</p></div>
-            <form className="relative w-[min(52%,300px)]" onSubmit={(event) => { event.preventDefault(); void loadMessages(); }}>
+            <form className="relative w-[min(52%,300px)]" onSubmit={(event) => { event.preventDefault(); setQuery(searchDraft); }}>
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-soft" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search mailbox" aria-label="Search mailbox" className="h-10 w-full rounded-xl border border-line bg-background pl-9 pr-3 text-[12px] outline-none focus:border-brand" />
+              <input value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)} placeholder="Search mailbox" aria-label="Search mailbox" className="h-10 w-full rounded-xl border border-line bg-background pl-9 pr-3 text-[12px] outline-none focus:border-brand" />
             </form>
           </div>
 
