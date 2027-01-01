@@ -261,7 +261,7 @@ class Worker {
 
   /** Read-only mailbox monitoring. No messages are sent, moved, deleted or marked read. */
   private async runInboxCleanupChecks() {
-    const { data: rows, error } = await this.db.from("inbox_cleanup_profiles")
+    const { data: rows, error } = await (this.db as any).from("inbox_cleanup_profiles")
       .select("user_id,gmail_profile_id,app_password_ciphertext,active_days,start_hour,end_hour,timezone,daily_start,daily_increase,daily_maximum,checks_today,checks_date,created_at")
       .eq("enabled", true).not("app_password_ciphertext", "is", null).limit(300);
     if (error) { log("warn", "could not load Inbox Cleanup profiles", { code: error.code ?? null }); return; }
