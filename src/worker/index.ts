@@ -5,6 +5,8 @@
 // Uses ONLY the canonical ledger tables workspace_campaigns and
 // workspace_campaign_recipients. Never logs secrets, tokens, email bodies or
 // recipient lists.
+import { decryptConnectionKey } from "@/server/connectionKeyCrypto";
+import { inspectGmailMailbox, verifyGmailSmtpLogin } from "@/worker/inboxCleanupMail";
 import {
   campaignAllowsSending,
   claimRecipients,
@@ -73,6 +75,7 @@ class Worker {
   private lastRecoverable = new Map<string, number>();
   private scheduledWaitingNotified = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private nextInboxCleanupAt = 0;
 
   constructor(private deps: DeliveryDeps) {}
 
@@ -256,11 +259,55 @@ class Worker {
     }
   }
 
+  /** Read-only mailbox monitoring. No messages are sent, moved, deleted or marked read. */
+  private async runInboxCleanupChecks() {
+    const { data: rows, error } = await this.db.from("inbox_cleanup_profiles")
+      .select("user_id,gmail_profile_id,app_password_ciphertext,active_days,start_hour,end_hour,timezone,daily_start,daily_increase,daily_maximum,checks_today,checks_date,created_at")
+      .eq("enabled", true).not("app_password_ciphertext", "is", null).limit(300);
+    if (error) { log("warn", "could not load Inbox Cleanup profiles", { code: error.code ?? null }); return; }
+    for (const row of rows ?? []) {
+      if (this.stopping) break;
+      try {
+        const zone = typeof row.timezone === "string" ? row.timezone : "UTC";
+        const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", hour: "2-digit", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+        const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+        const day = ({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 } as Record<string, number>)[part("weekday")];
+        const hour = Number(part("hour"));
+        const dateKey = part("year") + "-" + part("month") + "-" + part("day");
+        const activeDays = Array.isArray(row.active_days) ? row.active_days.map(Number) : [1,2,3,4,5];
+        if (!activeDays.includes(day) || hour < Number(row.start_hour ?? 9) || hour >= Number(row.end_hour ?? 17)) continue;
+        const daysElapsed = Math.max(0, Math.floor((Date.now() - new Date(row.created_at).getTime()) / 86_400_000));
+        const dailyLimit = Math.min(Number(row.daily_maximum ?? 25), Number(row.daily_start ?? 3) + daysElapsed * Number(row.daily_increase ?? 2));
+        const checksToday = row.checks_date === dateKey ? Number(row.checks_today ?? 0) : 0;
+        if (checksToday >= dailyLimit) continue;
+        const { data: profile, error: profileError } = await this.db.from("gmail_profiles").select("account_email").eq("id", row.gmail_profile_id).eq("user_id", row.user_id).maybeSingle();
+        if (profileError || !profile?.account_email) throw new Error("Gmail profile lookup failed.");
+        const password = decryptConnectionKey(row.app_password_ciphertext);
+        await verifyGmailSmtpLogin(profile.account_email, password);
+        const mailbox = await inspectGmailMailbox(profile.account_email, password);
+        const nextCount = checksToday + 1;
+        const { error: saveError } = await this.db.from("inbox_cleanup_profiles").update({ connection_status: "connected", last_checked_at: new Date().toISOString(), last_error: null, checks_today: nextCount, checks_date: dateKey, updated_at: new Date().toISOString() }).eq("user_id", row.user_id).eq("gmail_profile_id", row.gmail_profile_id);
+        if (saveError) throw saveError;
+        const folders = mailbox.folders.map((folder) => ({ folder: folder.folder, messages: folder.messages, unseen: folder.unseen }));
+        await this.db.from("workspace_worker_events").insert({ user_id: row.user_id, campaign_id: null, event_type: "inbox_cleanup_check", message: "Inbox Cleanup completed a read-only Gmail mailbox check. No messages were changed.", metadata: { folders, checkNumber: nextCount, dailyLimit } });
+      } catch (error) {
+        const safeMessage = error instanceof Error && /timed out/i.test(error.message) ? "Mailbox server connection timed out." : "Gmail IMAP or SMTP authentication failed. Check the App Password and Gmail security settings.";
+        await this.db.from("inbox_cleanup_profiles").update({ connection_status: "error", last_checked_at: new Date().toISOString(), last_error: safeMessage, updated_at: new Date().toISOString() }).eq("user_id", row.user_id).eq("gmail_profile_id", row.gmail_profile_id);
+        await this.db.from("workspace_worker_events").insert({ user_id: row.user_id, campaign_id: null, event_type: "inbox_cleanup_error", message: safeMessage, metadata: {} });
+        log("warn", "Inbox Cleanup mailbox check failed", { profileId: row.gmail_profile_id });
+      }
+    }
+  }
+
   async tick() {
     if (this.stopping) return;
     try {
       await this.noticeStopped();
       await this.heartbeats();
+      if (Date.now() >= this.nextInboxCleanupAt) {
+        this.nextInboxCleanupAt = Date.now() + 5 * 60_000;
+        await this.runInboxCleanupChecks();
+      }
       await this.promoteDueScheduledCampaigns();
       const { data, error } = await this.db.from("workspace_campaigns").select(CAMPAIGN_COLUMNS)
         .eq("status", "running").not("started_at", "is", null).order("updated_at", { ascending: true }).limit(100);
