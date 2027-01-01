@@ -43,7 +43,7 @@ export const saveInboxCleanupAppPassword = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { profileId: string; appPassword: string }) => {
     const profileId = String(input?.profileId ?? "").trim();
-    const appPassword = String(input?.appPassword ?? "").replace(/\\s+/g, "");
+    const appPassword = String(input?.appPassword ?? "").replace(/\s+/g, "");
     if (!profileId) throw new Error("Choose a Gmail profile first.");
     if (!/^[A-Za-z0-9]{16}$/.test(appPassword)) {
       throw new Error("Enter the 16-character Google App Password. Remove spaces; it is not a 16-digit number.");
