@@ -118,16 +118,18 @@ function extractInsights(html: string): WebsiteInsights {
   };
 }
 
-async function inspectDomain(domain: string): Promise<{ website: string; insights: WebsiteInsights }> {
+async function inspectDomain(domain: string, deadline: number): Promise<{ website: string; insights: WebsiteInsights }> {
   const cached = inspectionCache.get(domain);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
   const fallbackWebsite = `https://${domain}`;
   let current = fallbackWebsite;
   try {
     for (let hop = 0; hop <= 3; hop++) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) throw new Error("The website inspection time budget was reached.");
       const url = await assertPublicWebsiteUrl(current);
       const response = await fetch(url, {
-        redirect: "manual", signal: AbortSignal.timeout(7000),
+        redirect: "manual", signal: AbortSignal.timeout(Math.min(5000, remainingMs)),
         headers: { "User-Agent": "EliteConnectereWebsiteInspector/1.0 (+https://eliteconnectere.site)", "Accept": "text/html,application/xhtml+xml" },
       });
       if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -197,14 +199,18 @@ export const inspectRecipientWebsites = createServerFn({ method: "POST" })
       return domain;
     }).filter(Boolean))];
     const inspected = new Map<string, { website: string; insights: WebsiteInsights }>();
+    // Bound the whole optional enrichment pass so a large list or slow host cannot
+    // hold the recipient-validation request until the platform function times out.
+    // Unfinished domains remain explicitly unavailable; they are never treated as verified.
+    const deadline = Date.now() + 45_000;
     let cursor = 0;
     const worker = async () => {
-      while (true) {
+      while (Date.now() < deadline) {
         const index = cursor++;
         if (index >= uniqueDomains.length) return;
         const domain = uniqueDomains[index];
         if (!domain) return;
-        inspected.set(domain, await inspectDomain(domain));
+        inspected.set(domain, await inspectDomain(domain, deadline));
       }
     };
     await Promise.all(Array.from({ length: Math.min(16, uniqueDomains.length) }, () => worker()));
@@ -216,7 +222,7 @@ export const inspectRecipientWebsites = createServerFn({ method: "POST" })
           email: recipient.email, website: "",
           insights: { status: "no_website" as const, reason: "No business website was supplied, and this email uses a general email provider rather than a company domain." },
         };
-        return { email: recipient.email, website: result?.website ?? `https://${domain}`, insights: result?.insights ?? { status: "unavailable" as const, reason: "Website inspection did not return a result." } };
+        return { email: recipient.email, website: result?.website ?? `https://${domain}`, insights: result?.insights ?? { status: "unavailable" as const, reason: Date.now() >= deadline ? "Website inspection time budget reached; this domain was not inspected." : "Website inspection did not return a result." } };
       }),
     };
   });
