@@ -12,7 +12,11 @@ export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
     const schedule = input.schedule ?? { activeDays: [1,2,3,4,5], startHour: 9, endHour: 17, dailyStart: 3, dailyIncrease: 2, dailyMaximum: 25, timezone: "UTC" };
     if (!Array.isArray(schedule.activeDays) || !schedule.activeDays.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) throw new Error("Invalid active days.");
     if (![schedule.startHour, schedule.endHour].every((hour) => Number.isInteger(hour) && hour >= 0 && hour <= 23)) throw new Error("Invalid monitoring hours.");
-        daily_maximum: data.schedule.dailyMaximum, timezone: data.schedule.timezone, updated_at: new Date().toISOString(),
+    if (!Number.isInteger(schedule.dailyStart) || schedule.dailyStart < 1 || schedule.dailyStart > 25) throw new Error("Invalid daily check start.");
+    if (!Number.isInteger(schedule.dailyIncrease) || schedule.dailyIncrease < 0 || schedule.dailyIncrease > 10) throw new Error("Invalid daily check increase.");
+    if (!Number.isInteger(schedule.dailyMaximum) || schedule.dailyMaximum < 1 || schedule.dailyMaximum > 100) throw new Error("Invalid daily check maximum.");
+    if (typeof schedule.timezone !== "string" || schedule.timezone.length > 100) throw new Error("Invalid time zone.");
+    try { new Intl.DateTimeFormat("en", { timeZone: schedule.timezone }); } catch { throw new Error("Invalid time zone."); }
     return { enabled: input.enabled, profileIds, schedule };
   })
   .handler(async ({ data, context }) => {
