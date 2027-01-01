@@ -224,32 +224,35 @@ function makeReadableMessage(value: string): string {
 
 function parseFetched(uid: number, folder: string, response: Buffer): ProfessionalMail {
   const literals = parseLiterals(response);
-  // A full BODY[] fetch contains the complete RFC822 message in one literal.
-  // Parse its top-level MIME headers before decoding; list previews retain the
-  // lighter HEADER + partial TEXT fetch and its two-literal parsing path.
+  // Full-message reads contain one RFC822 literal. Preview reads may return
+  // header and text literals in different orders, so identify headers by fields.
   const fullMessage = literals.length === 1 ? literals[0]!.toString("utf8") : "";
-  const fullSeparator = fullMessage.search(/\r?\n\r?\n/);
+  const fullSeparator = fullMessage.search(/\\r?\\n\\r?\\n/);
   const isFullMessage = Boolean(fullMessage) && fullSeparator >= 0;
+  const headerLiteral = literals.find((literal) =>
+    /(?:^|\\r?\\n)(?:from|sender|return-path|reply-to|subject):\\s*/im.test(literal.toString("utf8"))
+  );
   const headerText = isFullMessage
     ? fullMessage.slice(0, fullSeparator)
-    : literals[0]?.toString("utf8") ?? "";
+    : (headerLiteral ?? literals[0])?.toString("utf8") ?? "";
   const headers = parseHeaders(headerText);
+  const bodyLiteral = literals.find((literal) => literal !== headerLiteral);
   const rawBody = isFullMessage
-    ? fullMessage.slice(fullSeparator).replace(/^\r?\n\r?\n/, "")
-    : literals[1]?.toString("utf8") ?? "";
+    ? fullMessage.slice(fullSeparator).replace(/^\\r?\\n\\r?\\n/, "")
+    : bodyLiteral?.toString("utf8") ?? "";
   const decodedBody = decodeMimeText(rawBody, headers).trim();
   const body = makeReadableMessage(decodedBody);
-  const flags = response.toString("latin1").match(/FLAGS \(([^)]*)\)/i)?.[1] ?? "";
-  // Some automated senders omit From but provide Sender or Return-Path.
-  // Prefer the human-facing From value, then fall back to those address fields.
-  const from = decodeHeader(headers["from"] || headers["sender"] || headers["return-path"] || "");
+  const flags = response.toString("latin1").match(/FLAGS \\(([^)]*)\\)/i)?.[1] ?? "";
+  const rawFrom = headers["from"] || headers["sender"] || headers["return-path"] ||
+    response.toString("utf8").match(/(?:^|\\r?\\n)From:\\s*([^\\r\\n]+)/i)?.[1] || "";
+  const from = decodeHeader(rawFrom);
   const subject = decodeHeader(headers["subject"] ?? "(no subject)");
   return {
     uid, folder, from, replyTo: decodeHeader(headers["reply-to"] ?? ""), to: decodeHeader(headers["to"] ?? ""), subject,
     date: headers["date"] ?? "", messageId: headers["message-id"] ?? "",
-    references: headers["references"] ?? "", body, snippet: body.replace(/\s+/g, " ").slice(0, 220),
+    references: headers["references"] ?? "", body, snippet: body.replace(/\\s+/g, " ").slice(0, 220),
     unread: !/\\Seen/i.test(flags),
-    isBounce: /mailer-daemon|postmaster|delivery status|multipart\/report/i.test(from + " " + subject + " " + (headers["content-type"] ?? "")),
+    isBounce: /mailer-daemon|postmaster|delivery status|multipart\\/report/i.test(from + " " + subject + " " + (headers["content-type"] ?? "")),
   };
 }
 
@@ -259,6 +262,20 @@ function folderFor(label: string, folders: string[]): string {
   return folders.find((name) => name.toLowerCase().includes(needle.toLowerCase())) ?? (label === "Spam" ? "[Gmail]/Spam" : label === "Trash" ? "[Gmail]/Trash" : label === "Sent" ? "[Gmail]/Sent Mail" : label === "Drafts" ? "[Gmail]/Drafts" : "[Gmail]/All Mail");
 }
 
+function resolveMailboxFolder(label: string, listing: string, folders: string[]): string {
+  // Gmail exposes special-use mailbox attributes independently of the display
+  // name. This also finds Trash when the account uses a localized folder name.
+  if (label === "Trash") {
+    for (const line of listing.split(/\\r?\\n/)) {
+      if (!/\\\\Trash\\b/i.test(line)) continue;
+      const names = [...line.matchAll(/"((?:[^"\\\\]|\\\\.)*)"/g)];
+      const rawName = names.at(-1)?.[1];
+      if (rawName) return rawName.replace(/\\\\([\\\\"])/g, "$1");
+    }
+  }
+  return folderFor(label, folders);
+}
+
 export async function fetchProfessionalMailbox(email: string, appPassword: string, label: string, search = "") {
   const socket = await openTls("imap.gmail.com", 993);
   try {
@@ -266,7 +283,7 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
     await imapCommand(socket, "P001", `LOGIN ${quote(email)} ${quote(appPassword)}`);
     const listing = await imapCommand(socket, "P002", 'LIST "" "*"');
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
-    const folder = folderFor(label, folders);
+    const folder = resolveMailboxFolder(label, listing, folders);
     await imapCommand(socket, "P003", `EXAMINE ${quote(folder)}`);
     const criteria = search ? `TEXT ${quote(search)}` : "ALL";
     const found = await imapCommand(socket, "P004", `UID SEARCH ${criteria}`);
@@ -316,7 +333,7 @@ export async function updateProfessionalMailboxMessages(
     const listing = await imapCommand(socket, "M002", 'LIST "" "*"');
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
     const targetLabel = action === "emptyTrash" || action === "delete" ? "Trash" : label;
-    const folder = folderFor(targetLabel, folders);
+    const folder = resolveMailboxFolder(targetLabel, listing, folders);
     await imapCommand(socket, "M003", "SELECT " + quote(folder));
     let targets = [...new Set(uids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
     if (action === "emptyTrash" || action === "markAllRead") {
