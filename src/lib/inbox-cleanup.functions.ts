@@ -1,6 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { encryptConnectionKey } from "@/server/connectionKeyCrypto";
 
 /** Persist the selected profiles as an authoritative bulk-sending exclusion list. */
 export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
@@ -59,11 +58,14 @@ export const saveInboxCleanupAppPassword = createServerFn({ method: "POST" })
       .eq("connector_id", "google_mail").maybeSingle();
     if (profileError) throw profileError;
     if (!profile) throw new Error("That Gmail profile does not belong to this account.");
+    const { encryptConnectionKey } = await import("@/server/connectionKeyCrypto");
     const ciphertext = encryptConnectionKey(data.appPassword);
-    const { error } = await db.from("inbox_cleanup_profiles")
+    const { data: updated, error } = await db.from("inbox_cleanup_profiles")
       .update({ app_password_ciphertext: ciphertext, connection_status: "not_configured", last_error: null, updated_at: new Date().toISOString() })
-      .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId).eq("enabled", true);
+      .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId).eq("enabled", true)
+      .select("gmail_profile_id");
     if (error) throw error;
+    if (!updated?.length) throw new Error("Select this Gmail profile in Inbox Cleanup Mode before saving its App Password.");
     return { ok: true as const };
   });
 
