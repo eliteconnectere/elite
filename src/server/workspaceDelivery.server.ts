@@ -293,8 +293,17 @@ async function chooseProfile(
 ): Promise<ProfileChoice | { none: "no_profiles" | "no_capacity" }> {
   const rows = await deps.profiles.listProfileRows(owner.userId, GMAIL_CONNECTOR_ID);
   if (!rows.length) return { none: "no_profiles" };
-  const usage = await deps.profiles.batchEnsureIdentityUsage(rows.map((row) => row.email_key));
-  const eligible = rows.filter((row) => {
+  // Inbox Cleanup exclusions are enforced here in the worker, not just in the UI.
+  // If the lock table cannot be read, fail closed rather than sending from a locked profile.
+  const { data: cleanupLocks, error: cleanupLockError } = await deps.db
+    .from("inbox_cleanup_profiles").select("gmail_profile_id")
+    .eq("user_id", owner.userId).eq("enabled", true);
+  if (cleanupLockError) throw cleanupLockError;
+  const lockedIds = new Set<string>((cleanupLocks ?? []).map((item: { gmail_profile_id: string }) => item.gmail_profile_id));
+  const unlockedRows = rows.filter((row) => !lockedIds.has(row.id));
+  if (!unlockedRows.length) return { none: "no_capacity" };
+  const usage = await deps.profiles.batchEnsureIdentityUsage(unlockedRows.map((row) => row.email_key));
+  const eligible = unlockedRows.filter((row) => {
     const record = usage.get(row.email_key.trim().toLowerCase());
     if (!record) return false;
     const u = deps.profiles.usageOf(record);
