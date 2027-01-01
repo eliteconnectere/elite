@@ -50,7 +50,6 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
-  const [batchIds, setBatchIds] = useState<string[]>([]);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const requestSequenceRef = useRef(0);
 
@@ -65,7 +64,6 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       setMailboxStats({ total: 0, unread: 0, loaded: 0, searchActive: false });
       setHasMore(false);
       setNextOffset(0);
-      setBatchIds([]);
       return;
     }
     const cacheKey = mailboxCacheKey(profileId, folder, query);
@@ -87,7 +85,6 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
         ? [...base, ...result.messages.filter((item) => !base.some((existing) => existing.id === item.id))]
         : [...result.messages, ...base.filter((item) => !result.messages.some((fresh) => fresh.id === item.id))];
       setMessages(merged);
-      setBatchIds(result.messages.map((item) => item.id));
       // Refresh the newest page without throwing away older pages already cached on this phone.
       const loaded = Math.max(merged.length, offset + result.loaded);
       const more = result.hasMore || merged.length < result.total;
@@ -123,10 +120,9 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       setMailboxStats({ total: cached.total, unread: cached.unread, loaded: cached.loaded, searchActive: cached.searchActive });
       setHasMore(cached.hasMore);
       setNextOffset(cached.nextOffset);
-      setBatchIds(cached.messages.slice(-100).map((item) => item.id));
       setLoading(false);
     } else {
-      setMessages([]); setBatchIds([]);
+      setMessages([]);
     }
     void loadMessages(0, false);
   }, [profileId, folder, refreshKey, query]);
@@ -243,7 +239,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
           <div className="flex min-h-0 flex-1">
             <div ref={listScrollRef} onScroll={(event) => { const node = event.currentTarget; if (hasMore && !loading && !loadingMore && node.scrollHeight - node.scrollTop - node.clientHeight < 220) void loadMessages(nextOffset, true); }} className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
               <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-white p-3 shadow-sm">
-                <label className="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" checked={batchIds.length > 0 && batchIds.every((id) => selectedIds.includes(id))} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, ...batchIds])] : current.filter((id) => !batchIds.includes(id)))} /> Select this batch</label>
+                <label className="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" checked={messages.length > 0 && messages.every((message) => selectedIds.includes(message.id))} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, ...messages.map((message) => message.id)])] : current.filter((id) => !messages.some((message) => message.id === id)))} /> Select all loaded ({messages.length})</label>
                 <span className="text-[10px] text-ink-soft">{selectedIds.length} selected · showing {mailboxStats.loaded} of {mailboxStats.total}{mailboxStats.searchActive ? " matches" : " messages"}</span><button type="button" disabled={actionBusy || loading} onClick={() => void runMailboxAction("markAllRead")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark all read</button>
                 <div className="flex flex-wrap gap-1.5">
                   <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("read")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark read</button>
