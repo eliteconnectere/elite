@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Trash2, ExternalLink } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { getInboxCleanupProfileStatus, saveInboxCleanupAppPassword } from "@/lib/inbox-cleanup.functions";
+import { getInboxCleanupProfileStatus, saveInboxCleanupAppPassword, removeInboxCleanupAppPassword } from "@/lib/inbox-cleanup.functions";
 
 const GOOGLE_APP_PASSWORDS_URL = "https://myaccount.google.com/apppasswords";
 
@@ -9,7 +9,9 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [removed, setRemoved] = useState(false);
   const [error, setError] = useState("");
   const status = useQuery({
     queryKey: ["inbox-cleanup-profile-status", profileId],
@@ -20,6 +22,8 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
   if (!enabled) return null;
   const normalizedPassword = password.replace(/\s+/g, "");
   const canSave = normalizedPassword.length === 16 && /^[A-Za-z0-9]{16}$/.test(normalizedPassword);
+  const connected = status.data?.connectionStatus === "connected";
+  const failed = status.data?.connectionStatus === "error";
 
   async function submitPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,6 +33,7 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
     try {
       await saveInboxCleanupAppPassword({ data: { profileId, appPassword: normalizedPassword } });
       setSaved(true);
+      setRemoved(false);
       setPassword("");
       await status.refetch();
     } catch (reason) {
@@ -38,8 +43,24 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
     }
   }
 
-  const connected = status.data?.connectionStatus === "connected";
-  const failed = status.data?.connectionStatus === "error";
+  async function removeAccess() {
+    if (removing) return;
+    const confirmed = window.confirm(`Remove Elite Connectere's access to ${email}? This immediately disables Inbox Cleanup for this profile and deletes the encrypted App Password from Elite Connectere. It does not revoke the App Password in your Google Account.`);
+    if (!confirmed) return;
+    setRemoving(true);
+    setError("");
+    try {
+      await removeInboxCleanupAppPassword({ data: { profileId } });
+      setPassword("");
+      setSaved(false);
+      setRemoved(true);
+      await status.refetch();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not remove Gmail access.");
+    } finally {
+      setRemoving(false);
+    }
+  }
 
   return (
     <section className="mt-3 rounded-xl border border-line bg-white p-3 sm:p-4">
@@ -56,7 +77,7 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
       <form onSubmit={submitPassword} className="mt-3 space-y-2.5">
         <input type="email" name="username" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0" />
         <a href={GOOGLE_APP_PASSWORDS_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-brand/30 bg-brand-soft px-3 py-2.5 text-[12px] font-bold text-brand hover:bg-brand/10">
-          Get 16-char code from Google <span aria-hidden="true">↗</span>
+          Get 16-char code from Google <ExternalLink className="size-3.5" />
         </a>
         <label className="block">
           <span className="mb-1.5 block text-[11px] font-semibold text-ink">16-character Google App Password</span>
@@ -76,9 +97,18 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
         </div>
       </form>
       {saved && <p role="status" className="mt-2 text-[11px] font-semibold text-emerald-700">Encrypted and saved. Google sign-in has not yet been verified.</p>}
+      {removed && <p role="status" className="mt-2 text-[11px] font-semibold text-emerald-700">Elite Connectere access removed. The encrypted App Password has been deleted and Inbox Cleanup is disabled for this profile. Revoke the code in Google Account to invalidate it completely.</p>}
       {error && <p role="alert" className="mt-2 text-[11px] text-red-600">{error}</p>}
       {status.data?.lastCheckedAt && <p className="mt-2 text-[10px] text-ink-soft">Last connection check: {new Date(status.data.lastCheckedAt).toLocaleString()}</p>}
       {status.data?.lastError && <p role="alert" className="mt-1 break-words text-[10px] text-red-600">{status.data.lastError}</p>}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+        <a href={GOOGLE_APP_PASSWORDS_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-1.5 text-[11px] font-semibold text-brand hover:underline">
+          Revoke password at Google <ExternalLink className="size-3.5" />
+        </a>
+        <button type="button" onClick={removeAccess} disabled={removing} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-[11px] font-bold text-red-700 hover:bg-red-50 disabled:opacity-50">
+          <Trash2 className="size-3.5" /> {removing ? "Removing…" : "Remove Elite access"}
+        </button>
+      </div>
     </section>
   );
 }
