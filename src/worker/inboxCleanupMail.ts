@@ -184,7 +184,7 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
     const folder = folderFor(label, folders);
     await imapCommand(socket, "P003", `EXAMINE ${quote(folder)}`);
-    const criteria = search ? `HEADER SUBJECT ${quote(search)}` : "ALL";
+    const criteria = search ? `TEXT ${quote(search)}` : "ALL";
     const found = await imapCommand(socket, "P004", `UID SEARCH ${criteria}`);
     const uidLine = found.split(/\r?\n/).find((line) => /^\* SEARCH/i.test(line)) ?? "";
     const uids = (uidLine.replace(/^\* SEARCH\s*/i, "").trim().split(/\s+/).filter(Boolean).map(Number).filter(Number.isSafeInteger)).slice(-30).reverse();
@@ -209,6 +209,7 @@ export async function fetchProfessionalMessage(email: string, appPassword: strin
     const folder = folderFor(label, folders);
     await imapCommand(socket, "D003", `EXAMINE ${quote(folder)}`);
     const response = await imapCommandBytes(socket, "D004", `UID FETCH ${uid} (UID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT])`);
+    await imapCommand(socket, "D005", `UID STORE ${uid} +FLAGS.SILENT (\\Seen)`).catch(() => "");
     await imapCommand(socket, "D099", "LOGOUT").catch(() => "");
     return parseFetched(uid, folder, response);
   } finally { socket.end(); }
