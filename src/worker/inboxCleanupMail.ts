@@ -26,9 +26,13 @@ function waitFor(socket: TLSSocket, predicate: (buffer: string) => boolean, time
 }
 
 async function imapCommand(socket: TLSSocket, tag: string, command: string): Promise<string> {
+  const responsePromise = waitFor(socket, (value) =>
+    value.split(/\r?\n/).some((line) => new RegExp(`^${tag} (OK|NO|BAD)\\b`, "i").test(line))
+  );
   socket.write(`${tag} ${command}\r\n`);
-  const response = await waitFor(socket, (value) => new RegExp(`(?:^|\\r?\\n)${tag} (OK|NO|BAD)\\b`, "i").test(value));
-  const result = response.match(new RegExp(`(?:^|\\\\r?\\\\n)${tag} (OK|NO|BAD)\\\\b([^\\\\r\\\\n]*)`, "i"));
+  const response = await responsePromise;
+  const resultLine = response.split(/\r?\n/).find((line) => new RegExp(`^${tag} (OK|NO|BAD)\\b`, "i").test(line));
+  const result = resultLine?.match(new RegExp(`^${tag} (OK|NO|BAD)\\b(.*)$`, "i"));
   if (!result || result[1]!.toUpperCase() !== "OK") {
     const serverText = result?.[2]?.trim() || "No additional details returned by Google.";
     throw new Error(`Google IMAP ${result?.[1]?.toUpperCase() ?? "ERROR"}: ${serverText.slice(0, 160)}`);
@@ -64,24 +68,13 @@ export async function inspectGmailMailbox(email: string, appPassword: string): P
 }
 
 async function smtpReply(socket: TLSSocket): Promise<string> {
-  let text = "";
-  let expectedCode = "";
-  while (true) {
-    const chunk = await waitFor(socket, (value) => {
-      const lines = value.split(/\\r?\\n/).filter(Boolean);
-      if (!lines.length) return false;
-      // A multiline response ends only on its final matching "XYZ " line.
-      const firstCode = lines[0]?.slice(0, 3) ?? "";
-      const last = lines[lines.length - 1]!;
-      return /^\\d{3} /.test(last) && last.startsWith(`${firstCode} `);
-    });
-    text += chunk;
-    const lines = text.split(/\r?\n/).filter(Boolean);
-    const first = lines[0]?.slice(0, 3) ?? "";
-    expectedCode = first;
-    const last = lines[lines.length - 1] ?? "";
-    if (last.startsWith(`${expectedCode} `)) return text;
-  }
+  return waitFor(socket, (value) => {
+    const lines = value.split(/\r?\n/).filter(Boolean);
+    if (!lines.length) return false;
+    const firstCode = lines[0]?.slice(0, 3) ?? "";
+    const last = lines[lines.length - 1]!;
+    return /^\d{3} /.test(last) && last.startsWith(`${firstCode} `);
+  });
 }
 
 export async function verifyGmailSmtpLogin(email: string, appPassword: string): Promise<void> {
