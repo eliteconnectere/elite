@@ -155,12 +155,20 @@ export const createOrResumeWorkspaceCampaign = createServerFn({ method: "POST" }
       existing = byHash;
     }
 
-    // Only a profile owned by this account may be preferred.
+    // Only an owned, unlocked profile may be preferred. The worker independently
+    // enforces this exclusion again immediately before reserving a sender.
     let preferredProfileId: string | null = null;
     if (data.preferredProfileId) {
       const { data: profile } = await db.from("gmail_profiles").select("id")
         .eq("id", data.preferredProfileId).eq("user_id", context.userId).maybeSingle();
-      preferredProfileId = profile?.id ?? null;
+      if (profile?.id) {
+        const { data: locked, error: lockError } = await db.from("inbox_cleanup_profiles")
+          .select("gmail_profile_id").eq("user_id", context.userId)
+          .eq("gmail_profile_id", profile.id).eq("enabled", true).maybeSingle();
+        if (lockError) throw lockError;
+        if (locked) throw new Error("This Gmail profile is locked — In Inbox Cleanup. Uncheck it there or turn Inbox Cleanup Mode off before using it for a campaign.");
+        preferredProfileId = profile.id;
+      }
     }
 
     let campaignId = existing?.id as string | undefined;
