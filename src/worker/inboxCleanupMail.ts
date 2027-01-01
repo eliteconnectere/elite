@@ -309,33 +309,33 @@ export async function updateProfessionalMailboxMessages(
 ) {
   const socket = await openTls("imap.gmail.com", 993);
   try {
-    await waitFor(socket, (value) => /^\\* OK/m.test(value));
-    await imapCommand(socket, "M001", `LOGIN ${quote(email)} ${quote(appPassword)}`);
+    await waitFor(socket, (value) => /^\* OK/m.test(value));
+    await imapCommand(socket, "M001", "LOGIN " + quote(email) + " " + quote(appPassword));
     const listing = await imapCommand(socket, "M002", 'LIST "" "*"');
-    const folders = listing.split(/\\r?\\n/).map((line) => line.match(/"((?:[^"\\\\]|\\\\.)*)"\\s*$/)?.[1]?.replace(/\\\\([\\\\"])/g, "$1")).filter((value): value is string => Boolean(value));
+    const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
     const targetLabel = action === "emptyTrash" ? "Trash" : label;
     const folder = folderFor(targetLabel, folders);
-    await imapCommand(socket, "M003", `SELECT ${quote(folder)}`);
+    await imapCommand(socket, "M003", "SELECT " + quote(folder));
     let targets = [...new Set(uids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
     if (action === "emptyTrash" || action === "markAllRead") {
       const found = await imapCommand(socket, "M004", "UID SEARCH ALL");
-      const line = found.split(/\\r?\\n/).find((item) => /^\\* SEARCH/i.test(item)) ?? "";
-      targets = line.replace(/^\\* SEARCH\\s*/i, "").trim().split(/\\s+/).filter(Boolean).map(Number).filter(Number.isSafeInteger);
+      const line = found.split(/\r?\n/).find((item) => /^\* SEARCH/i.test(item)) ?? "";
+      targets = line.replace(/^\* SEARCH\s*/i, "").trim().split(/\s+/).filter(Boolean).map(Number).filter(Number.isSafeInteger);
     }
     if (targets.length) {
       const set = targets.join(",");
-      if (action === "markAllRead") await imapCommand(socket, "M005", `UID STORE ${set} +FLAGS.SILENT (\\\\Seen)`);\n      if (action === "read") await imapCommand(socket, "M005", `UID STORE ${set} +FLAGS.SILENT (\\\\Seen)`);
-      if (action === "unread") await imapCommand(socket, "M005", `UID STORE ${set} -FLAGS.SILENT (\\\\Seen)`);
+      if (action === "markAllRead" || action === "read") await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Seen)");
+      if (action === "unread") await imapCommand(socket, "M005", "UID STORE " + set + " -FLAGS.SILENT (\\Seen)");
       if (action === "trash") {
-        await imapCommand(socket, "M005", `UID STORE ${set} +X-GM-LABELS.SILENT (\\\\Trash)`);
-        await imapCommand(socket, "M006", `UID STORE ${set} -X-GM-LABELS.SILENT (\\\\Inbox)`);
+        await imapCommand(socket, "M005", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\Trash)");
+        await imapCommand(socket, "M006", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\Inbox)");
       }
       if (action === "restore") {
-        await imapCommand(socket, "M005", `UID STORE ${set} -X-GM-LABELS.SILENT (\\\\Trash)`);
-        await imapCommand(socket, "M006", `UID STORE ${set} +X-GM-LABELS.SILENT (\\\\Inbox)`);
+        await imapCommand(socket, "M005", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\Trash)");
+        await imapCommand(socket, "M006", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\Inbox)");
       }
       if (action === "delete" || action === "emptyTrash") {
-        await imapCommand(socket, "M005", `UID STORE ${set} +FLAGS.SILENT (\\\\Deleted)`);
+        await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Deleted)");
         await imapCommand(socket, "M006", "EXPUNGE");
       }
     }
