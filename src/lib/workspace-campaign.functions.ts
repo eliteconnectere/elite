@@ -162,7 +162,7 @@ export const createOrResumeWorkspaceCampaign = createServerFn({ method: "POST" }
       const { data: profile } = await db.from("gmail_profiles").select("id")
         .eq("id", data.preferredProfileId).eq("user_id", context.userId).maybeSingle();
       if (profile?.id) {
-        const { data: locked, error: lockError } = await db.from("inbox_cleanup_profiles")
+        const { data: locked, error: lockError } = await (db as any).from("inbox_cleanup_profiles")
           .select("gmail_profile_id").eq("user_id", context.userId)
           .eq("gmail_profile_id", profile.id).eq("enabled", true).maybeSingle();
         if (lockError && !["42P01", "PGRST205"].includes(String(lockError.code))) throw lockError;
