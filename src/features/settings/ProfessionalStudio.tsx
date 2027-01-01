@@ -13,6 +13,26 @@ const folders: { name: Folder; icon: typeof Inbox }[] = [
   { name: "All Mail", icon: Archive }, { name: "Trash", icon: Trash2 },
 ];
 
+type MailboxCache = { savedAt: number; messages: MailRow[]; total: number; unread: number; loaded: number; searchActive: boolean; hasMore: boolean; nextOffset: number };
+function mailboxCacheKey(profileId: string, folder: Folder, query: string) {
+  return "elite:mailbox:v1:" + profileId + ":" + folder + ":" + query.trim().toLowerCase();
+}
+function readMailboxCache(key: string): MailboxCache | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as MailboxCache;
+    if (!Array.isArray(value.messages) || typeof value.savedAt !== "number") return null;
+    return value;
+  } catch { return null; }
+}
+function writeMailboxCache(key: string, value: MailboxCache) {
+  try { window.localStorage.setItem(key, JSON.stringify(value)); }
+  catch {
+    try { window.localStorage.removeItem(key); window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ }
+  }
+}
+
 export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfile[]; onBack: () => void }) {
   const [profileId, setProfileId] = useState(profiles[0]?.id ?? "");
   const [folder, setFolder] = useState<Folder>("Inbox");
@@ -46,17 +66,27 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       setBatchIds([]);
       return;
     }
+    const cacheKey = mailboxCacheKey(profileId, folder, query);
     if (append) setLoadingMore(true);
-    else { setLoading(true); setHasMore(false); setNextOffset(0); }
+    else {
+      const cached = readMailboxCache(cacheKey);
+      if (!cached) setLoading(true);
+      setHasMore(cached?.hasMore ?? false);
+      setNextOffset(cached?.nextOffset ?? 0);
+    }
     setError("");
     try {
       const result = await listProfessionalMessages({ data: { profileId, folder, query, offset } });
-      if (append) setMessages((current) => [...current, ...result.messages.filter((item) => !current.some((existing) => existing.id === item.id))]);
-      else setMessages(result.messages);
+      const merged = append
+        ? [...messages, ...result.messages.filter((item) => !messages.some((existing) => existing.id === item.id))]
+        : result.messages;
+      setMessages(merged);
       setBatchIds(result.messages.map((item) => item.id));
-      setMailboxStats({ total: result.total, unread: result.unread, loaded: offset + result.loaded, searchActive: result.searchActive });
+      const stats = { total: result.total, unread: result.unread, loaded: offset + result.loaded, searchActive: result.searchActive };
+      setMailboxStats(stats);
       setHasMore(result.hasMore);
       setNextOffset(result.nextOffset);
+      writeMailboxCache(cacheKey, { savedAt: Date.now(), messages: merged, ...stats, hasMore: result.hasMore, nextOffset: result.nextOffset });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Mailbox could not be loaded.");
       if (!append) setMessages([]);
@@ -66,7 +96,21 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     }
   }
 
-  useEffect(() => { setSelectedIds([]); setSelected(null); setMessages([]); void loadMessages(0, false); }, [profileId, folder, refreshKey, query]);
+  useEffect(() => {
+    setSelectedIds([]); setSelected(null);
+    const cached = profileId ? readMailboxCache(mailboxCacheKey(profileId, folder, query)) : null;
+    if (cached) {
+      setMessages(cached.messages);
+      setMailboxStats({ total: cached.total, unread: cached.unread, loaded: cached.loaded, searchActive: cached.searchActive });
+      setHasMore(cached.hasMore);
+      setNextOffset(cached.nextOffset);
+      setBatchIds(cached.messages.slice(-100).map((item) => item.id));
+      setLoading(false);
+    } else {
+      setMessages([]); setBatchIds([]);
+    }
+    void loadMessages(0, false);
+  }, [profileId, folder, refreshKey, query]);
 
   // Refresh the visible mailbox every minute using real Gmail results.
   useEffect(() => {
