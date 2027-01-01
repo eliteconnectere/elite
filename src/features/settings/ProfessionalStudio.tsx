@@ -1,0 +1,138 @@
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Archive, Inbox, Mail, MailOpen, RefreshCw, Search, Send, ShieldAlert, Trash2, AlertTriangle, Reply, X } from "lucide-react";
+import type { GmailProfile } from "@/lib/gmail.functions";
+import { getProfessionalMessage, listProfessionalMessages, replyProfessionalMessage } from "@/lib/professional-mailbox.functions";
+
+type Folder = "Inbox" | "Sent" | "Drafts" | "Spam" | "All Mail" | "Trash";
+type MailRow = { id: string; threadId: string; from: string; subject: string; date: string; snippet: string; unread: boolean; isBounce: boolean };
+type MailDetail = MailRow & { to: string; body: string; messageIdHeader: string; references: string };
+
+const folders: { name: Folder; icon: typeof Inbox }[] = [
+  { name: "Inbox", icon: Inbox }, { name: "Sent", icon: Send },
+  { name: "Drafts", icon: Mail }, { name: "Spam", icon: ShieldAlert },
+  { name: "All Mail", icon: Archive }, { name: "Trash", icon: Trash2 },
+];
+
+export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfile[]; onBack: () => void }) {
+  const [profileId, setProfileId] = useState(profiles[0]?.id ?? "");
+  const [folder, setFolder] = useState<Folder>("Inbox");
+  const [query, setQuery] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [selected, setSelected] = useState<MailDetail | null>(null);
+  const [reply, setReply] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const activeProfile = useMemo(() => profiles.find((profile) => profile.id === profileId), [profiles, profileId]);
+  const [messages, setMessages] = useState<MailRow[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  async function loadMessages() {
+    if (!profileId) { setMessages([]); return; }
+    setLoading(true); setError("");
+    try {
+      const result = await listProfessionalMessages({ data: { profileId, folder, query } });
+      setMessages(result.messages);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Mailbox could not be loaded.");
+      setMessages([]);
+    } finally { setLoading(false); }
+  }
+
+  useEffect(() => { void loadMessages(); }, [profileId, folder, refreshKey]);
+
+  async function openMessage(message: MailRow) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const detail = await getProfessionalMessage({ data: { profileId, folder, messageId: message.id } });
+      setSelected({ ...message, ...detail });
+      setMessages((current) => current.map((item) => item.id === message.id ? { ...item, unread: false } : item));
+      setReply("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Message could not be opened."); }
+    finally { setBusy(false); }
+  }
+
+  async function sendReply() {
+    if (!selected || !reply.trim()) return;
+    setReplyBusy(true); setError(""); setNotice("");
+    try {
+      await replyProfessionalMessage({ data: { profileId, folder, messageId: selected.id, body: reply } });
+      setNotice("Reply sent successfully.");
+      setReply("");
+      setSelected(null);
+      setRefreshKey((value) => value + 1);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Reply could not be sent."); }
+    finally { setReplyBusy(false); }
+  }
+
+  function changeProfile(id: string) { setProfileId(id); setSelected(null); setError(""); }
+  function changeFolder(name: Folder) { setFolder(name); setSelected(null); }
+
+  return (
+    <div className="fixed inset-0 z-[110] flex min-h-[100dvh] flex-col overflow-hidden bg-background text-ink">
+      <header className="flex shrink-0 items-center gap-3 border-b border-line bg-white px-4 py-3 sm:px-6">
+        <button type="button" onClick={onBack} aria-label="Back to Feature Controls" className="grid size-10 shrink-0 place-items-center rounded-xl border border-line text-ink hover:bg-soft"><ArrowLeft className="size-4" /></button>
+        <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-brand">Elite Connectere · Feature Controls</p><h1 className="truncate text-[18px] font-bold">Professional</h1></div>
+        <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading || !profileId} className="grid size-10 place-items-center rounded-xl border border-line text-ink disabled:opacity-40" aria-label="Refresh mailbox"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
+      </header>
+
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <aside className="shrink-0 border-b border-line bg-white p-3 lg:w-64 lg:border-b-0 lg:border-r lg:p-4">
+          <label className="mb-2 block text-[10px] font-bold uppercase tracking-wider text-ink-soft">Connected Gmail account</label>
+          <select value={profileId} onChange={(event) => changeProfile(event.target.value)} className="h-11 w-full rounded-xl border border-line bg-background px-3 text-[12px] font-semibold text-ink outline-none focus:border-brand">
+            {profiles.length === 0 && <option value="">No connected accounts</option>}
+            {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.email}</option>)}
+          </select>
+          <div className="mt-4 grid grid-cols-3 gap-2 lg:grid-cols-1">
+            {folders.map(({ name, icon: Icon }) => <button key={name} type="button" onClick={() => changeFolder(name)} className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-[12px] font-semibold transition-colors lg:justify-start ${folder === name ? "bg-brand-soft text-brand" : "text-ink-soft hover:bg-soft"}`}><Icon className="size-4" /><span>{name}</span></button>)}
+          </div>
+          <p className="mt-4 rounded-xl bg-soft p-3 text-[10px] leading-relaxed text-ink-soft">Professional is independent of Inbox Cleanup. Both can use the same connected Gmail account.</p>
+        </aside>
+
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex shrink-0 items-center gap-3 border-b border-line bg-white px-4 py-3">
+            <div className="min-w-0 flex-1"><h2 className="text-[15px] font-bold">{folder}</h2><p className="truncate text-[11px] text-ink-soft">{activeProfile?.email ?? "Connect a Gmail account to begin"}</p></div>
+            <form className="relative w-[min(52%,300px)]" onSubmit={(event) => { event.preventDefault(); void loadMessages(); }}>
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-soft" />
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search mailbox" aria-label="Search mailbox" className="h-10 w-full rounded-xl border border-line bg-background pl-9 pr-3 text-[12px] outline-none focus:border-brand" />
+            </form>
+          </div>
+
+          {error && <div className="mx-4 mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><span>{error}</span></div>}
+          {notice && <div className="mx-4 mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-800">{notice}</div>}
+
+          <div className="flex min-h-0 flex-1">
+            <div className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
+              <div className="grid grid-cols-3 gap-2 border-b border-line bg-white p-3"><div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.length}</p><p className="text-[9px] text-ink-soft">Loaded</p></div><div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.unread).length}</p><p className="text-[9px] text-ink-soft">Unread</p></div><div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.isBounce).length}</p><p className="text-[9px] text-ink-soft">Bounces</p></div></div>
+              {loading ? <div className="p-8 text-center text-[12px] text-ink-soft">Loading messages…</div> :
+                messages.length === 0 ? <div className="p-8 text-center text-[12px] text-ink-soft">{profileId ? "No messages found in this folder." : "Connect a Gmail account first."}</div> :
+                <div className="divide-y divide-line">{messages.map((message) => <button key={message.id} type="button" onClick={() => void openMessage(message)} className={`block w-full px-4 py-3 text-left transition-colors hover:bg-soft ${selected?.id === message.id ? "bg-brand-soft/50" : ""}`}>
+                  <div className="flex items-start gap-2"><span className={`mt-1.5 size-2 shrink-0 rounded-full ${message.unread ? "bg-brand" : "bg-transparent"}`} /><span className="min-w-0 flex-1 truncate text-[12px] font-bold">{message.from || "(unknown sender)"}</span><span className="shrink-0 text-[9px] text-ink-soft">{message.date}</span></div>
+                  <p className="ml-4 mt-1 truncate text-[12px] font-semibold">{message.subject}</p>
+                  <p className="ml-4 mt-1 line-clamp-2 text-[11px] text-ink-soft">{message.snippet}</p>
+                  {message.isBounce && <span className="ml-4 mt-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-[9px] font-bold text-amber-800"><AlertTriangle className="size-3" /> Possible delivery bounce</span>}
+                </button>)}</div>}
+            </div>
+
+            {selected ? <article className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background p-4 sm:p-6">
+              <div className="mx-auto max-w-3xl">
+                <div className="mb-4 flex items-center justify-between gap-2"><button type="button" onClick={() => setSelected(null)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand sm:hidden"><ArrowLeft className="size-4" /> Messages</button><button type="button" onClick={() => setSelected(null)} aria-label="Close message" className="ml-auto grid size-9 place-items-center rounded-lg border border-line bg-white"><X className="size-4" /></button></div>
+                {selected.isBounce && <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900"><AlertTriangle className="size-4 shrink-0" /><div><strong>Possible delivery bounce</strong><p className="mt-1">This message resembles a delivery-status notification. Review its contents to see the reported recipient and failure reason.</p></div></div>}
+                <h2 className="break-words text-xl font-bold">{selected.subject}</h2>
+                <div className="mt-3 rounded-xl border border-line bg-white p-3 text-[11px]"><p><strong>From:</strong> {selected.from}</p><p className="mt-1"><strong>To:</strong> {selected.to}</p><p className="mt-1"><strong>Date:</strong> {selected.date}</p></div>
+                <pre className="mt-4 whitespace-pre-wrap break-words rounded-xl border border-line bg-white p-4 text-[12px] leading-relaxed">{selected.body || selected.snippet || "No plain-text body was available for this message."}</pre>
+                {folder !== "Sent" && folder !== "Drafts" && <div className="mt-5 rounded-xl border border-line bg-white p-4">
+                  <div className="mb-3 flex items-center gap-2"><Reply className="size-4 text-brand" /><h3 className="text-[13px] font-bold">Reply</h3></div>
+                  <textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={6} placeholder="Write your reply…" className="w-full resize-y rounded-xl border border-line bg-background p-3 text-[12px] outline-none focus:border-brand" />
+                  <div className="mt-3 flex justify-end"><button type="button" onClick={() => void sendReply()} disabled={replyBusy || !reply.trim()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-brand px-4 text-[12px] font-bold text-white disabled:opacity-50"><Send className="size-4" />{replyBusy ? "Sending…" : "Send reply"}</button></div>
+                </div>}
+              </div>
+            </article> : <div className="hidden flex-1 items-center justify-center p-8 text-center text-[12px] text-ink-soft sm:flex"><div><MailOpen className="mx-auto mb-3 size-8 opacity-40" /><p>Select a message to read it.</p></div></div>}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -1,11 +1,12 @@
 import { useState } from "react";
+import { ProfessionalStudio } from "@/features/settings/ProfessionalStudio";
 import { ArrowLeft, Check, Download, Edit3, FileText, Mail, Plus, Trash2, Upload, Volume2 } from "lucide-react";
 import { playSendSound } from "../../lib/sounds";
 import type { AppSettings } from "./settings";
 import type { GmailProfile } from "../../lib/gmail.functions";
 import type { CampaignExecution, PlannerItem, SmartFillSet } from "../workspace/persist";
 
-type StudioId = "smartFill" | "tracker" | "planner" | "activity" | "sending" | "nightMode";
+type StudioId = "smartFill" | "tracker" | "planner" | "activity" | "sending" | "nightMode" | "professional";
 
 type Props = {
   studio: StudioId;
@@ -37,6 +38,7 @@ const titles: Record<StudioId, string> = {
   activity: "Activity History",
   sending: "Sending Modes & Sounds",
   nightMode: "Ambient Effects Studio",
+  professional: "Professional",
 };
 
 function downloadCsv(filename: string, rows: string[][]) {
@@ -64,6 +66,7 @@ function Section({ title, description, children }: { title: string; description?
 }
 
 export function FeatureStudios({ studio, settings, updateSettings, gmailProfiles = [], canCustomize = false, onUpgrade = () => {}, smartFillHistory, setSmartFillHistory, planner, setPlanner, activity, campaignHistory = [], campaignRuns = [], sentRecipientCount = 0, onBack, onDisableActivity, onImportRecipients, initialCampaignFilter = "all", initialActivityFilter = "all", initialCampaignRunId }: Props) {
+  if (studio === "professional") return <ProfessionalStudio profiles={gmailProfiles} onBack={onBack} />;
   if (studio === "smartFill") return <SmartFillStudio {...{ settings, updateSettings, smartFillHistory, setSmartFillHistory, onBack, ...(onImportRecipients ? { onImportRecipients } : {}) }} />;
   if (studio === "planner") return <PlannerStudio {...{ planner, setPlanner, onBack }} />;
   if (studio === "tracker" || studio === "activity") return <CampaignActivityCentre {...{ campaignHistory, campaignRuns, sentRecipientCount, activity, settings, updateSettings, onBack, onDisableActivity, initialCampaignFilter, initialActivityFilter, ...(initialCampaignRunId ? { initialCampaignRunId } : {}) }} />

@@ -1,0 +1,91 @@
+import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { getProfileRow } from "@/server/gmailProfiles.server";
+import { decryptConnectionKey } from "@/server/connectionKeyCrypto";
+
+const FOLDERS = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"] as const;
+type Folder = typeof FOLDERS[number];
+
+async function mailboxContext(userId: string, profileId: string) {
+  const profile = await getProfileRow(userId, "google_mail", profileId);
+  if (!profile) throw new Error("That Gmail account is not connected to your account.");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: credential, error } = await (supabaseAdmin as any).from("inbox_cleanup_profiles")
+    .select("app_password_ciphertext")
+    .eq("user_id", userId)
+    .eq("gmail_profile_id", profileId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!credential?.app_password_ciphertext) {
+    throw new Error("This Gmail account has no verified mailbox password saved yet. Set its Google App Password in Inbox Cleanup's account-connection panel; Professional will reuse the same secure credential without enabling or changing Inbox Cleanup.");
+  }
+  return { profile, appPassword: decryptConnectionKey(String(credential.app_password_ciphertext)) };
+}
+
+export const listProfessionalMessages = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { profileId: string; folder: string; query?: string }) => {
+    const profileId = String(input?.profileId ?? "").trim();
+    const folder = String(input?.folder ?? "Inbox");
+    if (!profileId || !FOLDERS.includes(folder as Folder)) throw new Error("Choose a connected Gmail account and valid folder.");
+    return { profileId, folder: folder as Folder, query: String(input?.query ?? "").trim().slice(0, 180) };
+  })
+  .handler(async ({ data, context }) => {
+    const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
+    const { fetchProfessionalMailbox } = await import("@/worker/inboxCleanupMail");
+    const result = await fetchProfessionalMailbox(profile.account_email, appPassword, data.folder, data.query);
+    return {
+      account: profile.account_email,
+      messages: result.messages.map((message) => ({
+        id: String(message.uid), threadId: String(message.uid), from: message.from,
+        subject: message.subject, date: message.date, snippet: message.snippet,
+        unread: message.unread, isBounce: message.isBounce,
+      })),
+    };
+  });
+
+export const getProfessionalMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { profileId: string; folder: string; messageId: string }) => {
+    const profileId = String(input?.profileId ?? "").trim();
+    const folder = String(input?.folder ?? "Inbox");
+    const uid = Number(input?.messageId);
+    if (!profileId || !FOLDERS.includes(folder as Folder) || !Number.isSafeInteger(uid) || uid < 1) throw new Error("Choose a valid message first.");
+    return { profileId, folder: folder as Folder, uid };
+  })
+  .handler(async ({ data, context }) => {
+    const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
+    const { fetchProfessionalMessage } = await import("@/worker/inboxCleanupMail");
+    const message = await fetchProfessionalMessage(profile.account_email, appPassword, data.folder, data.uid);
+    return {
+      id: String(message.uid), threadId: String(message.uid),
+      from: message.from, to: message.to, subject: message.subject,
+      date: message.date, messageIdHeader: message.messageId,
+      references: message.references, body: message.body, snippet: message.snippet,
+      isBounce: message.isBounce,
+    };
+  });
+
+export const replyProfessionalMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { profileId: string; folder: string; messageId: string; body: string }) => {
+    const profileId = String(input?.profileId ?? "").trim();
+    const folder = String(input?.folder ?? "Inbox");
+    const uid = Number(input?.messageId);
+    const body = String(input?.body ?? "").trim();
+    if (!profileId || !FOLDERS.includes(folder as Folder) || !Number.isSafeInteger(uid) || uid < 1 || !body || body.length > 100000) {
+      throw new Error("Enter a reply before sending.");
+    }
+    return { profileId, folder: folder as Folder, uid, body };
+  })
+  .handler(async ({ data, context }) => {
+    const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
+    const { fetchProfessionalMessage, sendProfessionalSmtpReply } = await import("@/worker/inboxCleanupMail");
+    const original = await fetchProfessionalMessage(profile.account_email, appPassword, data.folder, data.uid);
+    const to = original.from;
+    if (!to) throw new Error("The original message has no sender address to reply to.");
+    const subject = /^re:/i.test(original.subject) ? original.subject : "Re: " + original.subject;
+    const references = [original.references, original.messageId].filter(Boolean).join(" ");
+    await sendProfessionalSmtpReply(profile.account_email, appPassword, to, subject, data.body, original.messageId, references);
+    return { ok: true as const };
+  });
