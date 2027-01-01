@@ -61,12 +61,12 @@ function Section({ title, description, children }: { title: string; description?
   return <section className="card-shell space-y-3 rounded-[1.75rem] border border-white/45 bg-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_12px_30px_rgba(15,23,42,0.08)] backdrop-blur-xl supports-[backdrop-filter]:bg-white/25"><div><h2 className="text-[14px] font-bold text-ink">{title}</h2>{description && <p className="mt-1 text-[12px] leading-snug text-ink-soft">{description}</p>}</div>{children}</section>;
 }
 
-export function FeatureStudios({ studio, settings, updateSettings, gmailProfiles = [], canCustomize = false, onUpgrade = () => {}, smartFillHistory, setSmartFillHistory, planner, setPlanner, activity, campaignHistory = [], campaignRuns = [], sentRecipientCount = 0, onBack, onDisableActivity, onImportRecipients, initialCampaignFilter = "all", initialActivityFilter = "all", initialCampaignRunId }: Props) {
+export function FeatureStudios({ studio, settings, updateSettings, canCustomize = false, onUpgrade = () => {}, smartFillHistory, setSmartFillHistory, planner, setPlanner, activity, campaignHistory = [], campaignRuns = [], sentRecipientCount = 0, onBack, onDisableActivity, onImportRecipients, initialCampaignFilter = "all", initialActivityFilter = "all", initialCampaignRunId }: Props) {
   if (studio === "smartFill") return <SmartFillStudio {...{ settings, updateSettings, smartFillHistory, setSmartFillHistory, onBack, ...(onImportRecipients ? { onImportRecipients } : {}) }} />;
   if (studio === "planner") return <PlannerStudio {...{ planner, setPlanner, onBack }} />;
   if (studio === "tracker" || studio === "activity") return <CampaignActivityCentre {...{ campaignHistory, campaignRuns, sentRecipientCount, activity, settings, updateSettings, onBack, onDisableActivity, initialCampaignFilter, initialActivityFilter, ...(initialCampaignRunId ? { initialCampaignRunId } : {}) }} />
 
-  if (studio === "sending") return <SendingStudio {...{ settings, updateSettings, onBack, gmailProfiles }} />;
+  if (studio === "sending") return <SendingStudio {...{ settings, updateSettings, onBack }} />;
   if (studio === "nightMode") {
     if (!canCustomize) return <Shell title={titles.nightMode} onBack={onBack}>
       <Section title="Ambient Effects is a paid Studio feature" description="The Bloodline community privilege includes Rex and up to 20 Gmail connections only. Ambient Effects and Appearance Studio require an eligible subscription.">
