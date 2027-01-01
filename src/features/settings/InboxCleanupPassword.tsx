@@ -70,10 +70,10 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
           <p className="mt-0.5 break-all text-[11px] text-ink-soft">{email}</p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${connected ? "bg-emerald-50 text-emerald-700" : failed ? "bg-red-50 text-red-700" : "bg-soft text-ink-soft"}`}>
-          {connected ? "Verified connection" : failed ? "Authentication failed" : "Verification pending"}
+          {connected ? "Verified connection" : failed ? "Authentication failed" : "Not connected"}
         </span>
       </div>
-      <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">Enter the 16-character code generated in your Google Account. Saving encrypts the code on our server; it does not prove the code is valid. The Background Worker must authenticate with Google over secure SMTP and IMAP before this profile is marked connected.</p>
+      <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">Enter the 16-character code generated in your Google Account. Elite will test it against Google's secure SMTP and IMAP servers first. The code is encrypted and saved only after both checks succeed.</p>
       <form onSubmit={submitPassword} className="mt-3 space-y-2.5">
         <input type="email" name="username" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0" />
         <a href={GOOGLE_APP_PASSWORDS_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-brand/30 bg-brand-soft px-3 py-2.5 text-[12px] font-bold text-brand hover:bg-brand/10">
@@ -93,10 +93,10 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
         </label>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[10px] text-ink-soft">{normalizedPassword.length}/16 characters · Paste or type the code; spaces are added automatically.</p>
-          <button type="submit" disabled={saving || !canSave} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">{saving ? "Saving securely…" : "Save securely"}</button>
+          <button type="submit" disabled={saving || !canSave} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">{saving ? "Verifying with Google…" : "Verify & Save"}</button>
         </div>
       </form>
-      {saved && <p role="status" className="mt-2 text-[11px] font-semibold text-emerald-700">Encrypted and saved. Google sign-in has not yet been verified.</p>}
+      {saved && <p role="status" className="mt-2 text-[11px] font-semibold text-emerald-700">Google accepted the App Password. It was verified and encrypted before saving.</p>}
       {removed && <p role="status" className="mt-2 text-[11px] font-semibold text-emerald-700">Elite Connectere access removed. The encrypted App Password has been deleted and Inbox Cleanup is disabled for this profile. Revoke the code in Google Account to invalidate it completely.</p>}
       {error && <p role="alert" className="mt-2 text-[11px] text-red-600">{error}</p>}
       {status.data?.lastCheckedAt && <p className="mt-2 text-[10px] text-ink-soft">Last connection check: {new Date(status.data.lastCheckedAt).toLocaleString()}</p>}
