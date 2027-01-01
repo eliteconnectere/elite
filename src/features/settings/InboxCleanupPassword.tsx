@@ -23,7 +23,7 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
         />
         <button
           type="button"
-          disabled={saving || password.replace(/\\s+/g, "").length !== 16}
+          disabled={saving || password.replace(/\s+/g, "").length !== 16}
           onClick={() => {
             setSaving(true);
             setError("");
