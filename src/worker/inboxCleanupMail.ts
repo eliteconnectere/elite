@@ -275,6 +275,20 @@ function resolveMailboxFolder(label: string, listing: string, folders: string[])
   return folderFor(label, folders);
 }
 
+function parseSearchUids(response: string): number[] {
+  const line = response.split(/\r?\n/).find((item) => /^\* SEARCH/i.test(item)) ?? "";
+  const values = line.replace(/^\* SEARCH\s*/i, "").trim();
+  if (!values) return [];
+  return [...new Set(values.split(/\s+/)
+    .filter((value) => /^[1-9]\d*$/.test(value))
+    .map(Number)
+    .filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
+}
+
+function uidSet(uids: number[]): string {
+  return [...new Set(uids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))].join(",");
+}
+
 export async function fetchProfessionalMailbox(email: string, appPassword: string, label: string, search = "") {
   const socket = await openTls("imap.gmail.com", 993);
   try {
@@ -286,8 +300,7 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
     await imapCommand(socket, "P003", `EXAMINE ${quote(folder)}`);
     const criteria = search ? `TEXT ${quote(search)}` : "ALL";
     const found = await imapCommand(socket, "P004", `UID SEARCH ${criteria}`);
-    const uidLine = found.split(/\r?\n/).find((line) => /^\* SEARCH/i.test(line)) ?? "";
-    const uids = (uidLine.replace(/^\* SEARCH\s*/i, "").trim().split(/\s+/).filter(Boolean).map(Number).filter(Number.isSafeInteger)).slice(-30).reverse();
+    const uids = parseSearchUids(found).slice(-30).reverse();
     const messages: ProfessionalMail[] = [];
     for (const uid of uids) {
       const response = await imapCommandBytes(socket, `P${String(messages.length + 5).padStart(3, "0")}`, `UID FETCH ${uid} (UID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.8192>)`);
@@ -306,7 +319,7 @@ export async function fetchProfessionalMessage(email: string, appPassword: strin
     await imapCommand(socket, "D001", `LOGIN ${quote(email)} ${quote(appPassword)}`);
     const listing = await imapCommand(socket, "D002", 'LIST "" "*"');
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
-    const folder = folderFor(label, folders);
+    const folder = resolveMailboxFolder(label, listing, folders);
     // Opening a message must use a writable mailbox selection so the Seen flag
     // is persisted to Gmail rather than silently failing under EXAMINE.
     await imapCommand(socket, "D003", `SELECT ${quote(folder)}`);
@@ -331,34 +344,77 @@ export async function updateProfessionalMailboxMessages(
     await imapCommand(socket, "M001", "LOGIN " + quote(email) + " " + quote(appPassword));
     const listing = await imapCommand(socket, "M002", 'LIST "" "*"');
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
-    const targetLabel = action === "emptyTrash" || action === "delete" ? "Trash" : label;
-    const folder = resolveMailboxFolder(targetLabel, listing, folders);
-    await imapCommand(socket, "M003", "SELECT " + quote(folder));
+
+    // Trash actions always operate inside Gmail's actual special-use Trash mailbox.
+    // Restore moves FROM Trash to Inbox; normal trash moves FROM the selected folder TO Trash.
+    const sourceLabel = action === "restore" || action === "delete" || action === "emptyTrash" ? "Trash" : label;
+    const sourceFolder = resolveMailboxFolder(sourceLabel, listing, folders);
+    const trashFolder = resolveMailboxFolder("Trash", listing, folders);
+    const destinationFolder = action === "trash" ? trashFolder : action === "restore" ? "INBOX" : "";
+    await imapCommand(socket, "M003", "SELECT " + quote(sourceFolder));
+
     let targets = [...new Set(uids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
     if (action === "emptyTrash" || action === "markAllRead") {
       const found = await imapCommand(socket, "M004", "UID SEARCH ALL");
-      const line = found.split(/\r?\n/).find((item) => /^\* SEARCH/i.test(item)) ?? "";
-      targets = line.replace(/^\* SEARCH\s*/i, "").trim().split(/\s+/).filter(Boolean).map(Number).filter(Number.isSafeInteger);
+      targets = parseSearchUids(found);
     }
+
+    const capabilities = await imapCommand(socket, "M007", "CAPABILITY");
+    const capabilityLine = capabilities.split(/\r?\n/).find((line) => /^\* CAPABILITY/i.test(line)) ?? "";
+    const supportsMove = /\bMOVE\b/i.test(capabilityLine);
+    const supportsUidPlus = /\bUIDPLUS\b/i.test(capabilityLine);
+    const set = uidSet(targets);
+
     if (targets.length) {
-      const set = targets.join(",");
-      if (action === "markAllRead" || action === "read") await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Seen)");
-      if (action === "unread") await imapCommand(socket, "M005", "UID STORE " + set + " -FLAGS.SILENT (\\Seen)");
-      if (action === "trash") {
-        await imapCommand(socket, "M005", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\Trash)");
-        await imapCommand(socket, "M006", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\Inbox)");
-      }
-      if (action === "restore") {
-        await imapCommand(socket, "M005", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\Trash)");
-        await imapCommand(socket, "M006", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\Inbox)");
-      }
-      if (action === "delete" || action === "emptyTrash") {
+      if (action === "markAllRead" || action === "read") {
+        await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Seen)");
+      } else if (action === "unread") {
+        await imapCommand(socket, "M005", "UID STORE " + set + " -FLAGS.SILENT (\\Seen)");
+      } else if (action === "trash" || action === "restore") {
+        if (supportsMove) {
+          await imapCommand(socket, "M005", "UID MOVE " + set + " " + quote(destinationFolder));
+        } else if (supportsUidPlus) {
+          // Safe standards-based fallback: copy, mark only these UIDs deleted, then UID EXPUNGE.
+          await imapCommand(socket, "M005", "UID COPY " + set + " " + quote(destinationFolder));
+          await imapCommand(socket, "M006", "UID STORE " + set + " +FLAGS.SILENT (\\Deleted)");
+          await imapCommand(socket, "M008", "UID EXPUNGE " + set);
+        } else {
+          throw new Error("This Gmail IMAP connection does not advertise MOVE or UIDPLUS. The messages were not moved; refusing an unsafe mailbox-wide EXPUNGE.");
+        }
+      } else if (action === "delete" || action === "emptyTrash") {
+        if (!supportsUidPlus) {
+          throw new Error("Gmail did not advertise UIDPLUS. Permanent deletion was stopped to protect other deleted messages in this mailbox.");
+        }
         await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Deleted)");
-        await imapCommand(socket, "M006", "EXPUNGE");
+        // UID EXPUNGE affects only the UIDs selected above. Never use mailbox-wide EXPUNGE here.
+        await imapCommand(socket, "M006", "UID EXPUNGE " + set);
       }
     }
+
+    // Confirm the operation against Gmail before reporting success.
+    let remaining = 0;
+    let verified = false;
+    if (action === "emptyTrash") {
+      const check = await imapCommand(socket, "M009", "UID SEARCH ALL");
+      remaining = parseSearchUids(check).length;
+      verified = remaining === 0;
+    } else if (action === "delete" || action === "trash" || action === "restore") {
+      const check = await imapCommand(socket, "M009", "UID SEARCH UID " + set);
+      remaining = parseSearchUids(check).length;
+      verified = remaining === 0;
+    } else {
+      verified = true;
+    }
+
     await imapCommand(socket, "M099", "LOGOUT").catch(() => "");
-    return { updated: targets.length };
+    return {
+      updated: targets.length,
+      attempted: targets.length,
+      remaining,
+      verified,
+      action,
+      folder: sourceFolder,
+    };
   } finally { socket.end(); }
 }
 
