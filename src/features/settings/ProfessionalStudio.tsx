@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Archive, Inbox, Mail, MailOpen, RefreshCw, Search, Send, ShieldAlert, Trash2, AlertTriangle, Reply, X } from "lucide-react";
 import type { GmailProfile } from "@/lib/gmail.functions";
 import { getProfessionalMessage, listProfessionalMessages, replyProfessionalMessage, updateProfessionalMessages } from "@/lib/professional-mailbox.functions";
@@ -26,26 +26,47 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   const [notice, setNotice] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [actionBusy, setActionBusy] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState(0);
+  const [batchIds, setBatchIds] = useState<string[]>([]);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
 
   const activeProfile = useMemo(() => profiles.find((profile) => profile.id === profileId), [profiles, profileId]);
   const [messages, setMessages] = useState<MailRow[]>([]);
   const [mailboxStats, setMailboxStats] = useState({ total: 0, unread: 0, loaded: 0, searchActive: false });
   const [loading, setLoading] = useState(false);
 
-  async function loadMessages() {
-    if (!profileId) { setMessages([]); setMailboxStats({ total: 0, unread: 0, loaded: 0, searchActive: false }); return; }
-    setLoading(true); setError("");
+  async function loadMessages(offset = 0, append = false) {
+    if (!profileId) {
+      setMessages([]);
+      setMailboxStats({ total: 0, unread: 0, loaded: 0, searchActive: false });
+      setHasMore(false);
+      setNextOffset(0);
+      setBatchIds([]);
+      return;
+    }
+    if (append) setLoadingMore(true);
+    else { setLoading(true); setHasMore(false); setNextOffset(0); }
+    setError("");
     try {
-      const result = await listProfessionalMessages({ data: { profileId, folder, query } });
-      setMessages(result.messages);
-      setMailboxStats({ total: result.total, unread: result.unread, loaded: result.loaded, searchActive: result.searchActive });
+      const result = await listProfessionalMessages({ data: { profileId, folder, query, offset } });
+      if (append) setMessages((current) => [...current, ...result.messages.filter((item) => !current.some((existing) => existing.id === item.id))]);
+      else setMessages(result.messages);
+      setBatchIds(result.messages.map((item) => item.id));
+      setMailboxStats({ total: result.total, unread: result.unread, loaded: offset + result.loaded, searchActive: result.searchActive });
+      setHasMore(result.hasMore);
+      setNextOffset(result.nextOffset);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Mailbox could not be loaded.");
-      setMessages([]);
-    } finally { setLoading(false); }
+      if (!append) setMessages([]);
+    } finally {
+      if (append) setLoadingMore(false);
+      else setLoading(false);
+    }
   }
 
-  useEffect(() => { void loadMessages(); }, [profileId, folder, refreshKey, query]);
+  useEffect(() => { setSelectedIds([]); setSelected(null); setMessages([]); void loadMessages(0, false); }, [profileId, folder, refreshKey, query]);
 
   // Refresh the visible mailbox every minute using real Gmail results.
   useEffect(() => {
@@ -86,7 +107,18 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     if ((action === "delete" || action === "emptyTrash") && !window.confirm(action === "emptyTrash" ? "Permanently delete everything currently in Trash? This cannot be undone." : "Permanently delete the selected messages? This cannot be undone.")) return;
     setActionBusy(true); setError(""); setNotice("");
     try {
-      const result = await updateProfessionalMessages({ data: { profileId, folder, messageIds: selectedIds, action } });
+      const chunks = action === "emptyTrash" || action === "markAllRead"
+        ? [selectedIds]
+        : Array.from({ length: Math.ceil(selectedIds.length / 100) }, (_, index) => selectedIds.slice(index * 100, (index + 1) * 100));
+      const results = [];
+      for (const messageIds of chunks) {
+        results.push(await updateProfessionalMessages({ data: { profileId, folder, messageIds, action } }));
+      }
+      const result = {
+        updated: results.reduce((sum, item) => sum + item.updated, 0),
+        remaining: results.reduce((sum, item) => sum + item.remaining, 0),
+        verified: results.every((item) => item.verified),
+      };
       if ((action === "emptyTrash" || action === "delete" || action === "trash" || action === "restore") && !result.verified) {
         setNotice(action === "emptyTrash"
           ? `Gmail still reports ${result.remaining} message(s) in Trash. The operation was not confirmed as complete.`
@@ -146,9 +178,9 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
           {notice && <div className="mx-4 mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-800">{notice}</div>}
 
           <div className="flex min-h-0 flex-1">
-            <div className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
+            <div ref={listScrollRef} onScroll={(event) => { const node = event.currentTarget; if (hasMore && !loading && !loadingMore && node.scrollHeight - node.scrollTop - node.clientHeight < 220) void loadMessages(nextOffset, true); }} className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
               <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-white p-3 shadow-sm">
-                <label className="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" checked={messages.length > 0 && selectedIds.length === messages.length} onChange={(event) => setSelectedIds(event.target.checked ? messages.map((item) => item.id) : [])} /> Select loaded</label>
+                <label className="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" checked={batchIds.length > 0 && batchIds.every((id) => selectedIds.includes(id))} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, ...batchIds])] : current.filter((id) => !batchIds.includes(id)))} /> Select this batch</label>
                 <span className="text-[10px] text-ink-soft">{selectedIds.length} selected · showing {mailboxStats.loaded} of {mailboxStats.total}{mailboxStats.searchActive ? " matches" : " messages"}</span><button type="button" disabled={actionBusy || loading} onClick={() => void runMailboxAction("markAllRead")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark all read</button>
                 <div className="flex flex-wrap gap-1.5">
                   <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("read")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark read</button>
@@ -168,6 +200,9 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
               {loading ? <div className="p-8 text-center text-[12px] text-ink-soft">Loading messages…</div> :
                 messages.length === 0 ? <div className="p-8 text-center text-[12px] text-ink-soft">{profileId ? "No messages found in this folder." : "Connect a Gmail account first."}</div> :
                 <div className="divide-y divide-line">{messages.map((message) => <div key={message.id} className={`flex items-start gap-2 px-3 py-3 transition-colors hover:bg-soft ${selected?.id === message.id ? "bg-brand-soft/50" : ""}`}><input aria-label={`Select ${message.subject}`} type="checkbox" checked={selectedIds.includes(message.id)} onChange={() => toggleSelected(message.id)} className="mt-2 shrink-0" /><button type="button" onClick={() => void openMessage(message)} className="min-w-0 flex-1 text-left"><div className="flex items-start gap-2"><span className={`mt-1.5 size-2 shrink-0 rounded-full ${message.unread ? "bg-brand" : "bg-transparent"}`} /><span className="min-w-0 flex-1 truncate text-[12px] font-bold">{message.from || "Sender details unavailable"}</span><span className="shrink-0 text-[9px] text-ink-soft">{message.date}</span></div><p className="ml-4 mt-1 truncate text-[12px] font-semibold">{message.subject}</p><p className="ml-4 mt-1 line-clamp-2 text-[11px] text-ink-soft">{message.snippet}</p></button></div>)}</div>}
+              {loadingMore && <div className="p-4 text-center text-[11px] text-ink-soft">Loading the next 100 messages…</div>}
+              {!loadingMore && hasMore && <div className="p-3 text-center text-[10px] text-ink-soft">Scroll down to load the next 100 messages.</div>}
+              {!loadingMore && !hasMore && messages.length > 0 && <div className="p-3 text-center text-[10px] text-ink-soft">All {mailboxStats.total} messages in this folder have been loaded.</div>}
             </div>
 
             {selected ? <article className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background p-4 sm:p-6">
