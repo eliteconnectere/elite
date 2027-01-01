@@ -80,6 +80,17 @@ export type AppSettings = {
   nightModeCustomColor: string;
   nightModeSpeed: "slow" | "medium" | "fast";
   nightModeIntensity: number;
+  /** Inbox Cleanup uses only already-connected Gmail profiles; it never initiates OAuth. */
+  inboxCleanup: {
+    enabled: boolean;
+    profileIds: string[];
+    dailyStart: number;
+    dailyIncrease: number;
+    dailyMaximum: number;
+    activeDays: number[];
+    startHour: number;
+    endHour: number;
+  };
   /** Show live campaign countdown chip next to Promo while sending. */
   showCampaignTimer: boolean;
 };
@@ -123,6 +134,16 @@ export const DEFAULT_SETTINGS: AppSettings = {
   nightModeCustomColor: "#ff4d6d",
   nightModeSpeed: "medium",
   nightModeIntensity: 2,
+  inboxCleanup: {
+    enabled: false,
+    profileIds: [],
+    dailyStart: 3,
+    dailyIncrease: 2,
+    dailyMaximum: 25,
+    activeDays: [1, 2, 3, 4, 5],
+    startHour: 9,
+    endHour: 17,
+  },
   showCampaignTimer: true,
 };
 
@@ -147,6 +168,12 @@ export function loadSettings(uid: string | null): AppSettings {
       ...DEFAULT_SETTINGS,
       ...parsed,
       notifications: { ...DEFAULT_SETTINGS.notifications, ...(parsed.notifications ?? {}) },
+      inboxCleanup: {
+        ...DEFAULT_SETTINGS.inboxCleanup,
+        ...(parsed.inboxCleanup ?? {}),
+        profileIds: Array.isArray(parsed.inboxCleanup?.profileIds) ? parsed.inboxCleanup.profileIds : [],
+        activeDays: Array.isArray(parsed.inboxCleanup?.activeDays) ? parsed.inboxCleanup.activeDays : DEFAULT_SETTINGS.inboxCleanup.activeDays,
+      },
     };
   } catch {
     return DEFAULT_SETTINGS;
