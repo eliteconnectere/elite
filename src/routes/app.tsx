@@ -3,6 +3,7 @@ import { FeatureAvatar } from "@/components/FeatureAvatar";
 import { AccountDetailsPanel } from "@/components/AccountDetailsPanel";
 import { Studio, TargetValue } from "@/features/settings/Studio";
 import { FeatureStudios } from "@/features/settings/FeatureStudios";
+import { ProfessionalStudio } from "@/features/settings/ProfessionalStudio";
 import { InboxCleanupStudio } from "@/features/settings/InboxCleanupStudio";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 
@@ -1165,6 +1166,7 @@ function Workspace() {
     })),
     ...applicationSearchExtras,
   ]);
+  const [inboxOpen, setInboxOpen] = useState(false);
   const [planner, setPlanner] = useState<PlannerItem[]>([]);
   const [smartFillHistory, setSmartFillHistory] = useState<SmartFillSet[]>([]);
 
@@ -6538,6 +6540,10 @@ function removeCategory(kind: "duplicate" | "risky") {
                   <Mail className="size-3.5" /> Multi-Recipient
                 </button>
               )}
+              <button type="button" onClick={() => setInboxOpen(true)}
+                className="flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-semibold text-ink-soft transition-colors hover:bg-white">
+                <Inbox className="size-3.5" /> Inbox
+              </button>
             </div>
           </div>
 
@@ -7840,6 +7846,10 @@ function removeCategory(kind: "duplicate" | "risky") {
           }}
         />
       )}
+  {inboxOpen && (
+    <ProfessionalStudio profiles={profiles} onBack={() => setInboxOpen(false)} />
+  )}
+
   {featureStudio && (
   <FeatureStudios
     key={`${featureStudio}:${featureStudioFilter.campaign ?? "all"}:${featureStudioFilter.activity ?? "all"}:${featureStudioFilter.runId ?? "none"}` }
