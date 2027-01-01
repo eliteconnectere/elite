@@ -6721,7 +6721,7 @@ function removeCategory(kind: "duplicate" | "risky") {
           <div className="rounded-[14px] border border-line bg-soft p-3">
             <div className="flex items-start justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-                <Shuffle className="size-4 text-brand" /> {twoWay && templateCount > 2 ? `${templateCount}-Template Rotation` : "2-Way Generation"}
+                <Shuffle className="size-4 text-brand" /> {twoWay ? (templateCount > 2 ? `${templateCount}-Template Rotation` : "2-Way Rotation") : "Message Templates"}
               </h3>
               {mode === "group" ? <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold text-ink-soft">ONE SHARED MESSAGE</span> : <Toggle on={twoWay} onClick={() => updateTwoWayRotation(!twoWay)} />}
             </div>
@@ -6743,7 +6743,7 @@ function removeCategory(kind: "duplicate" | "risky") {
             <div className="flex items-center justify-between gap-2 pt-1">
               <span className="text-[11px] text-ink-soft">{templateCount} of 5 templates active</span>
               <div className="flex items-center gap-2">
-                {templateCount > 2 && <button type="button" onClick={() => setTemplateCount((count) => Math.max(2, count - 1))} className="rounded-lg border border-line px-3 py-2 text-[11.5px] font-semibold text-ink-soft">Remove last</button>}
+                {templateCount > 2 && <button type="button" onClick={() => setTemplateCount((count) => Math.max(2, count - 1))} aria-label="Remove the last active template" className="rounded-lg border border-line px-3 py-2 text-[11.5px] font-semibold text-ink-soft">Remove last</button>}
                 {templateCount < 5 && <button type="button" onClick={() => setTemplateCount((count) => Math.min(5, count + 1))} className="inline-flex items-center gap-1.5 rounded-lg border border-brand/30 bg-brand/5 px-3 py-2 text-[11.5px] font-semibold text-brand"><Plus className="size-3.5" /> Add template</button>}
               </div>
             </div>
