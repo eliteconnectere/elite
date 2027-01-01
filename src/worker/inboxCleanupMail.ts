@@ -285,6 +285,10 @@ function parseSearchUids(response: string): number[] {
     .filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
 }
 
+function parseGmailMessageIds(response: string): string[] {
+  return [...new Set([...response.matchAll(/\bX-GM-MSGID\s+(\d+)\b/gi)].map((match) => match[1]!))];
+}
+
 function uidSet(uids: number[]): string {
   return [...new Set(uids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))].join(",");
 }
@@ -360,6 +364,16 @@ export async function updateProfessionalMailboxMessages(
     }
 
     const set = uidSet(targets);
+    // Gmail UIDs are mailbox-scoped. X-GM-MSGID is the stable identity across labels.
+    // Capture it before changing labels so destination verification is not based on old UIDs.
+    let gmailMessageIds: string[] = [];
+    if (targets.length && (action === "trash" || action === "restore")) {
+      const identityResponse = await imapCommand(socket, "M011", "UID FETCH " + set + " (UID X-GM-MSGID)");
+      gmailMessageIds = parseGmailMessageIds(identityResponse);
+      if (gmailMessageIds.length !== targets.length) {
+        throw new Error("Gmail did not return a stable ID for every selected message. No messages were moved.");
+      }
+    }
 
     if (targets.length) {
       if (action === "markAllRead" || action === "read") {
@@ -401,9 +415,13 @@ export async function updateProfessionalMailboxMessages(
     } else if (action === "trash" || action === "restore") {
       const destination = action === "trash" ? trashFolder : "INBOX";
       await imapCommand(socket, "M009", "SELECT " + quote(destination));
-      const check = await imapCommand(socket, "M010", "UID SEARCH UID " + set);
-      remaining = parseSearchUids(check).length;
-      verified = remaining === targets.length;
+      let foundCount = 0;
+      for (const gmailMessageId of gmailMessageIds) {
+        const check = await imapCommand(socket, "M010", "UID SEARCH X-GM-MSGID " + gmailMessageId);
+        if (parseSearchUids(check).length > 0) foundCount += 1;
+      }
+      remaining = targets.length - foundCount;
+      verified = foundCount === targets.length;
     } else {
       verified = true;
     }
