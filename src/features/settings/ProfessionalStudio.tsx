@@ -4,7 +4,7 @@ import type { GmailProfile } from "@/lib/gmail.functions";
 import { getProfessionalMessage, listProfessionalMessages, replyProfessionalMessage, updateProfessionalMessages } from "@/lib/professional-mailbox.functions";
 
 type Folder = "Inbox" | "Sent" | "Drafts" | "Spam" | "All Mail" | "Trash";
-type MailRow = { id: string; threadId: string; from: string; subject: string; date: string; snippet: string; unread: boolean; isBounce: boolean };
+type MailRow = { id: string; threadId: string; from: string; subject: string; date: string; snippet: string; unread: boolean };
 type MailDetail = MailRow & { to: string; body: string; messageIdHeader: string; references: string };
 
 const folders: { name: Folder; icon: typeof Inbox }[] = [
@@ -32,11 +32,11 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   const [loading, setLoading] = useState(false);
 
   async function loadMessages() {
-    if (!profileId) { setMessages([]); return; }
+    if (!profileId) { setMessages([]); setMailboxStats({ total: 0, unread: 0, loaded: 0, searchActive: false }); return; }
     setLoading(true); setError("");
     try {
       const result = await listProfessionalMessages({ data: { profileId, folder, query } });
-      setMessages(result.messages);
+      setMessages(result.messages);\n      setMailboxStats({ total: result.total, unread: result.unread, loaded: result.loaded, searchActive: result.searchActive });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Mailbox could not be loaded.");
       setMessages([]);
@@ -147,7 +147,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
             <div className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
               <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-white p-3 shadow-sm">
                 <label className="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" checked={messages.length > 0 && selectedIds.length === messages.length} onChange={(event) => setSelectedIds(event.target.checked ? messages.map((item) => item.id) : [])} /> Select loaded</label>
-                <span className="text-[10px] text-ink-soft">{selectedIds.length} selected · latest 30 shown</span><button type="button" disabled={actionBusy || loading} onClick={() => void runMailboxAction("markAllRead")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark all read</button>
+                <span className="text-[10px] text-ink-soft">{selectedIds.length} selected · showing {mailboxStats.loaded} of {mailboxStats.total}{mailboxStats.searchActive ? " matches" : " messages"}</span><button type="button" disabled={actionBusy || loading} onClick={() => void runMailboxAction("markAllRead")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark all read</button>
                 <div className="flex flex-wrap gap-1.5">
                   <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("read")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark read</button>
                   <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("unread")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark unread</button>
@@ -158,22 +158,20 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
                   </> : <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("trash")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Move to Trash</button>}
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 border-b border-line bg-white p-3 sm:grid-cols-4">
-                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.length}</p><p className="text-[9px] text-ink-soft">Loaded</p></div>
-                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.unread).length}</p><p className="text-[9px] text-ink-soft">Unread</p></div>
-                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => item.isBounce).length}</p><p className="text-[9px] text-ink-soft">Bounces</p></div>
-                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{messages.filter((item) => { const time = new Date(item.date).getTime(); return Number.isFinite(time) && time >= Date.now() - 60 * 60 * 1000; }).length}</p><p className="text-[9px] text-ink-soft">Activity · last hour</p></div>
+              <div className="grid grid-cols-3 gap-2 border-b border-line bg-white p-3">
+                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{mailboxStats.total}</p><p className="text-[9px] text-ink-soft">{mailboxStats.searchActive ? "Search matches" : "Total in folder"}</p></div>
+                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{mailboxStats.unread}</p><p className="text-[9px] text-ink-soft">{mailboxStats.searchActive ? "Unread matches" : "Unread in folder"}</p></div>
+                <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{mailboxStats.loaded}</p><p className="text-[9px] text-ink-soft">Loaded on screen</p></div>
               </div>
               {loading ? <div className="p-8 text-center text-[12px] text-ink-soft">Loading messages…</div> :
                 messages.length === 0 ? <div className="p-8 text-center text-[12px] text-ink-soft">{profileId ? "No messages found in this folder." : "Connect a Gmail account first."}</div> :
-                <div className="divide-y divide-line">{messages.map((message) => <div key={message.id} className={`flex items-start gap-2 px-3 py-3 transition-colors hover:bg-soft ${selected?.id === message.id ? "bg-brand-soft/50" : ""}`}><input aria-label={`Select ${message.subject}`} type="checkbox" checked={selectedIds.includes(message.id)} onChange={() => toggleSelected(message.id)} className="mt-2 shrink-0" /><button type="button" onClick={() => void openMessage(message)} className="min-w-0 flex-1 text-left"><div className="flex items-start gap-2"><span className={`mt-1.5 size-2 shrink-0 rounded-full ${message.unread ? "bg-brand" : "bg-transparent"}`} /><span className="min-w-0 flex-1 truncate text-[12px] font-bold">{message.from || "Sender details unavailable"}</span><span className="shrink-0 text-[9px] text-ink-soft">{message.date}</span></div><p className="ml-4 mt-1 truncate text-[12px] font-semibold">{message.subject}</p><p className="ml-4 mt-1 line-clamp-2 text-[11px] text-ink-soft">{message.snippet}</p>{message.isBounce && <span className="ml-4 mt-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-[9px] font-bold text-amber-800"><AlertTriangle className="size-3" /> Possible delivery bounce</span>}</button></div>)}</div>}
+                <div className="divide-y divide-line">{messages.map((message) => <div key={message.id} className={`flex items-start gap-2 px-3 py-3 transition-colors hover:bg-soft ${selected?.id === message.id ? "bg-brand-soft/50" : ""}`}><input aria-label={`Select ${message.subject}`} type="checkbox" checked={selectedIds.includes(message.id)} onChange={() => toggleSelected(message.id)} className="mt-2 shrink-0" /><button type="button" onClick={() => void openMessage(message)} className="min-w-0 flex-1 text-left"><div className="flex items-start gap-2"><span className={`mt-1.5 size-2 shrink-0 rounded-full ${message.unread ? "bg-brand" : "bg-transparent"}`} /><span className="min-w-0 flex-1 truncate text-[12px] font-bold">{message.from || "Sender details unavailable"}</span><span className="shrink-0 text-[9px] text-ink-soft">{message.date}</span></div><p className="ml-4 mt-1 truncate text-[12px] font-semibold">{message.subject}</p><p className="ml-4 mt-1 line-clamp-2 text-[11px] text-ink-soft">{message.snippet}</p></button></div>)}</div>}
             </div>
 
             {selected ? <article className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background p-4 sm:p-6">
               <div className="mx-auto max-w-3xl">
                 <div className="mb-4 flex items-center justify-between gap-2"><button type="button" onClick={() => setSelected(null)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand sm:hidden"><ArrowLeft className="size-4" /> Messages</button><button type="button" onClick={() => setSelected(null)} aria-label="Close message" className="ml-auto grid size-9 place-items-center rounded-lg border border-line bg-white"><X className="size-4" /></button></div>
-                {selected.isBounce && <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900"><AlertTriangle className="size-4 shrink-0" /><div><strong>Possible delivery bounce</strong><p className="mt-1">This message resembles a delivery-status notification. Review its contents to see the reported recipient and failure reason.</p></div></div>}
-                <h2 className="break-words text-xl font-bold">{selected.subject}</h2>
+                                <h2 className="break-words text-xl font-bold">{selected.subject}</h2>
                 <div className="mt-3 rounded-xl border border-line bg-white p-3 text-[11px]"><p><strong>From:</strong> {selected.from}</p><p className="mt-1"><strong>To:</strong> {selected.to}</p><p className="mt-1"><strong>Date:</strong> {selected.date}</p></div>
                 <pre className="mt-4 whitespace-pre-wrap break-words rounded-xl border border-line bg-white p-4 text-[12px] leading-relaxed">{selected.body || selected.snippet || "The email was retrieved, but its message content could not be decoded into readable text. This can happen with an unsupported or attachment-only email format."}</pre>
                 {folder !== "Sent" && folder !== "Drafts" && <div className="mt-5 rounded-xl border border-line bg-white p-4">
