@@ -185,8 +185,19 @@ function decodeHeader(value: string): string {
 
 function parseFetched(uid: number, folder: string, response: Buffer): ProfessionalMail {
   const literals = parseLiterals(response);
-  const headers = parseHeaders(literals[0]?.toString("utf8") ?? "");
-  const rawBody = literals[1]?.toString("utf8") ?? "";
+  // A full BODY[] fetch contains the complete RFC822 message in one literal.
+  // Parse its top-level MIME headers before decoding; list previews retain the
+  // lighter HEADER + partial TEXT fetch and its two-literal parsing path.
+  const fullMessage = literals.length === 1 ? literals[0]!.toString("utf8") : "";
+  const fullSeparator = fullMessage.search(/\r?\n\r?\n/);
+  const isFullMessage = Boolean(fullMessage) && fullSeparator >= 0;
+  const headerText = isFullMessage
+    ? fullMessage.slice(0, fullSeparator)
+    : literals[0]?.toString("utf8") ?? "";
+  const headers = parseHeaders(headerText);
+  const rawBody = isFullMessage
+    ? fullMessage.slice(fullSeparator).replace(/^\r?\n\r?\n/, "")
+    : literals[1]?.toString("utf8") ?? "";
   const body = decodeMimeText(rawBody, headers).trim();
   const flags = response.toString("latin1").match(/FLAGS \(([^)]*)\)/i)?.[1] ?? "";
   const from = decodeHeader(headers["from"] ?? "");
@@ -239,7 +250,7 @@ export async function fetchProfessionalMessage(email: string, appPassword: strin
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
     const folder = folderFor(label, folders);
     await imapCommand(socket, "D003", `EXAMINE ${quote(folder)}`);
-    const response = await imapCommandBytes(socket, "D004", `UID FETCH ${uid} (UID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT])`);
+    const response = await imapCommandBytes(socket, "D004", `UID FETCH ${uid} (UID FLAGS BODY.PEEK[])`);
     await imapCommand(socket, "D005", `UID STORE ${uid} +FLAGS.SILENT (\\Seen)`).catch(() => "");
     await imapCommand(socket, "D099", "LOGOUT").catch(() => "");
     return parseFetched(uid, folder, response);
