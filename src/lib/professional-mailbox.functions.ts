@@ -89,3 +89,21 @@ export const replyProfessionalMessage = createServerFn({ method: "POST" })
     await sendProfessionalSmtpReply(profile.account_email, appPassword, to, subject, data.body, original.messageId, references);
     return { ok: true as const };
   });
+
+
+export const updateProfessionalMessages = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { profileId: string; folder: string; messageIds?: string[]; action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" }) => {
+    const profileId = String(input?.profileId ?? "").trim();
+    const folder = String(input?.folder ?? "Inbox");
+    const action = input?.action;
+    const messageIds = Array.isArray(input?.messageIds) ? input.messageIds.slice(0, 100).map(String) : [];
+    if (!profileId || !FOLDERS.includes(folder as Folder) || !["read", "unread", "trash", "restore", "delete", "emptyTrash"].includes(action)) throw new Error("Choose a valid mailbox action.");
+    if (action !== "emptyTrash" && (!messageIds.length || messageIds.some((id) => !/^\\d+$/.test(id)))) throw new Error("Select at least one valid message.");
+    return { profileId, folder: folder as Folder, messageIds, action };
+  })
+  .handler(async ({ data, context }) => {
+    const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
+    const { updateProfessionalMailboxMessages } = await import("@/worker/inboxCleanupMail");
+    return updateProfessionalMailboxMessages(profile.account_email, appPassword, data.folder, data.messageIds.map(Number), data.action);
+  });
