@@ -36,10 +36,14 @@ export const listProfessionalMessages = createServerFn({ method: "POST" })
     const result = await fetchProfessionalMailbox(profile.account_email, appPassword, data.folder, data.query);
     return {
       account: profile.account_email,
+      total: result.total,
+      unread: result.unread,
+      loaded: result.loaded,
+      searchActive: result.searchActive,
       messages: result.messages.map((message) => ({
         id: String(message.uid), threadId: String(message.uid), from: message.from,
         subject: message.subject, date: message.date, snippet: message.snippet,
-        unread: message.unread, isBounce: message.isBounce,
+        unread: message.unread,
       })),
     };
   });
