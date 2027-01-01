@@ -298,7 +298,7 @@ async function chooseProfile(
   const { data: cleanupLocks, error: cleanupLockError } = await (deps.db as any)
     .from("inbox_cleanup_profiles").select("gmail_profile_id")
     .eq("user_id", owner.userId).eq("enabled", true);
-  if (cleanupLockError && !["42P01", "PGRST205"].includes(String(cleanupLockError.code))) throw cleanupLockError;
+  if (cleanupLockError) throw cleanupLockError;
   const lockedIds = new Set<string>((cleanupLocks ?? []).map((item: { gmail_profile_id: string }) => item.gmail_profile_id));
   const unlockedRows = rows.filter((row) => !lockedIds.has(row.id));
   if (!unlockedRows.length) return { none: "no_capacity" };
