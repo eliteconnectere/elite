@@ -291,7 +291,9 @@ export async function fetchProfessionalMessage(email: string, appPassword: strin
     const listing = await imapCommand(socket, "D002", 'LIST "" "*"');
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
     const folder = folderFor(label, folders);
-    await imapCommand(socket, "D003", `EXAMINE ${quote(folder)}`);
+    // Opening a message must use a writable mailbox selection so the Seen flag
+    // is persisted to Gmail rather than silently failing under EXAMINE.
+    await imapCommand(socket, "D003", `SELECT ${quote(folder)}`);
     const response = await imapCommandBytes(socket, "D004", `UID FETCH ${uid} (UID FLAGS BODY.PEEK[])`);
     await imapCommand(socket, "D005", `UID STORE ${uid} +FLAGS.SILENT (\\Seen)`).catch(() => "");
     await imapCommand(socket, "D099", "LOGOUT").catch(() => "");
