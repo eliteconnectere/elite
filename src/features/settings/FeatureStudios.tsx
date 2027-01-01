@@ -6,7 +6,7 @@ import type { AppSettings } from "./settings";
 import type { GmailProfile } from "../../lib/gmail.functions";
 import type { CampaignExecution, PlannerItem, SmartFillSet } from "../workspace/persist";
 
-type StudioId = "smartFill" | "tracker" | "planner" | "activity" | "sending" | "nightMode" | "professional";
+type StudioId = "smartFill" | "tracker" | "planner" | "activity" | "sending" | "nightMode";
 
 type Props = {
   studio: StudioId;
@@ -38,7 +38,6 @@ const titles: Record<StudioId, string> = {
   activity: "Activity History",
   sending: "Sending Modes & Sounds",
   nightMode: "Ambient Effects Studio",
-  professional: "Professional",
 };
 
 function downloadCsv(filename: string, rows: string[][]) {
@@ -66,12 +65,11 @@ function Section({ title, description, children }: { title: string; description?
 }
 
 export function FeatureStudios({ studio, settings, updateSettings, gmailProfiles = [], canCustomize = false, onUpgrade = () => {}, smartFillHistory, setSmartFillHistory, planner, setPlanner, activity, campaignHistory = [], campaignRuns = [], sentRecipientCount = 0, onBack, onDisableActivity, onImportRecipients, initialCampaignFilter = "all", initialActivityFilter = "all", initialCampaignRunId }: Props) {
-  if (studio === "professional") return <ProfessionalStudio profiles={gmailProfiles} onBack={onBack} />;
   if (studio === "smartFill") return <SmartFillStudio {...{ settings, updateSettings, smartFillHistory, setSmartFillHistory, onBack, ...(onImportRecipients ? { onImportRecipients } : {}) }} />;
   if (studio === "planner") return <PlannerStudio {...{ planner, setPlanner, onBack }} />;
   if (studio === "tracker" || studio === "activity") return <CampaignActivityCentre {...{ campaignHistory, campaignRuns, sentRecipientCount, activity, settings, updateSettings, onBack, onDisableActivity, initialCampaignFilter, initialActivityFilter, ...(initialCampaignRunId ? { initialCampaignRunId } : {}) }} />
 
-  if (studio === "sending") return <SendingStudio {...{ settings, updateSettings, onBack }} />;
+  if (studio === "sending") return <SendingStudio {...{ settings, updateSettings, onBack, gmailProfiles }} />;
   if (studio === "nightMode") {
     if (!canCustomize) return <Shell title={titles.nightMode} onBack={onBack}>
       <Section title="Ambient Effects is a paid Studio feature" description="The Bloodline community privilege includes Rex and up to 20 Gmail connections only. Ambient Effects and Appearance Studio require an eligible subscription.">
@@ -195,7 +193,9 @@ function NightModeStudio({ settings, updateSettings, onBack }: Pick<Props, "sett
   </Shell>;
 }
 
-function SendingStudio({ settings, updateSettings, onBack }: Pick<Props, "settings" | "updateSettings" | "onBack">) {
+function SendingStudio({ settings, updateSettings, onBack, gmailProfiles = [] }: Pick<Props, "settings" | "updateSettings" | "onBack" | "gmailProfiles">) {
+  const [professionalOpen, setProfessionalOpen] = useState(false);
+  if (professionalOpen) return <ProfessionalStudio profiles={gmailProfiles} onBack={() => setProfessionalOpen(false)} />;
   const sounds = [
     ["air-swish", "Air swish", "A smooth, quick pass through the air"],
     ["air-swish-long", "Air swish — long glide", "A longer, deeper glide through the air"],
@@ -210,6 +210,12 @@ function SendingStudio({ settings, updateSettings, onBack }: Pick<Props, "settin
     </Section>
     <Section title="Visible sending modes" description="Choose which sending modes appear in the workspace. Multi-Recipient uses real Gmail API delivery and shares campaign progress and Gmail profile usage with Elite Engine.">
       <div className="space-y-2">{([["both", "Standard + Elite Engine", "Show Standard and Elite Engine"], ["standard", "Standard only", "Show Standard mode"], ["elite", "Elite Engine only", "Show Elite Engine"], ["group", "Multi-Recipient only", "Show Multi-Recipient sending"], ["all", "Show all three", "Standard, Elite Engine and Multi-Recipient"]] as const).map(([value, label, description]) => <button key={value} onClick={() => updateSettings({ sendingMode: value })} className={`flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 text-left ${settings.sendingMode === value ? "border-brand bg-brand-soft" : "border-line"}`}><span className={`flex size-5 items-center justify-center rounded-full border ${settings.sendingMode === value ? "border-brand bg-brand text-white" : "border-line"}`}>{settings.sendingMode === value && <Check className="size-3" />}</span><span><span className="block text-[13px] font-semibold text-ink">{label}</span><span className="block text-[11px] text-ink-soft">{description}</span></span></button>)}</div>
+    </Section>
+    <Section title="Professional mailbox" description="Open the connected Gmail workspace to read messages, review delivery bounces and reply from your account.">
+      <button type="button" onClick={() => setProfessionalOpen(true)} className="flex min-h-12 w-full items-center justify-between rounded-xl border border-line bg-white px-3 text-left text-[12.5px] font-semibold text-ink hover:border-brand">
+        <span className="flex items-center gap-2"><Mail className="size-4 text-brand" /> Open Professional mailbox</span>
+        <span className="text-brand">Open →</span>
+      </button>
     </Section>
     <Section title="Multi-Recipient recipient privacy" description="BCC is the default so recipients cannot see one another. CC visibly lists recipients to every recipient.">
       <div className="grid grid-cols-2 gap-2">{(["bcc", "cc"] as const).map((value) => <button key={value} type="button" onClick={() => updateSettings({ groupVisibility: value })} className={`min-h-12 rounded-xl border text-[13px] font-semibold ${settings.groupVisibility === value ? "border-brand bg-brand-soft text-brand" : "border-line text-ink"}`}>{value.toUpperCase()} {settings.groupVisibility === value ? "✓" : ""}</button>)}</div>
