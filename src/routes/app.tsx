@@ -553,11 +553,13 @@ function ProfileRow({
   status,
   onSelect,
   onLongPress,
+  locked = false,
 }: {
   profile: GmailProfile;
   status: "ACTIVE" | "STANDBY" | "EXHAUSTED";
   onSelect: () => void;
   onLongPress: () => void;
+  locked?: boolean;
 }) {
   const press = useLongPress(onLongPress, 2000);
   return (
@@ -582,12 +584,9 @@ function ProfileRow({
         </span>
         <span className="block truncate font-mono text-[11px] text-ink-soft">{profile.email}</span>
       </span>
-      <span
-        className={`shrink-0 text-[10px] font-bold tracking-wide ${
-          status === "ACTIVE" ? "text-brand" : "text-ink-soft"
-        }`}
-      >
-        {status}
+      <span className="shrink-0 text-right">
+        <span className={`block text-[10px] font-bold tracking-wide ${status === "ACTIVE" ? "text-brand" : "text-ink-soft"}`}>{status}</span>
+        {locked && <span className="block text-[9px] font-bold text-amber-700">Locked — In Inbox Cleanup</span>}
       </span>
     </button>
   );
@@ -6837,7 +6836,13 @@ function removeCategory(kind: "duplicate" | "risky") {
                             key={p.id}
                             profile={p}
                             status={statusOf(p)}
+                            locked={settings.inboxCleanup.enabled && settings.inboxCleanup.profileIds.includes(p.id)}
                             onSelect={() => {
+                              if (settings.inboxCleanup.enabled && settings.inboxCleanup.profileIds.includes(p.id)) {
+                                toast.error("Locked — In Inbox Cleanup. Uncheck this profile in Settings or turn Inbox Cleanup Mode off.");
+                                setSelectorOpen(false);
+                                return;
+                              }
                               if (!p.exhausted) setActiveProfileId(p.id);
                               setSelectorOpen(false);
                             }}
