@@ -44,6 +44,9 @@ export type MailboxRexContext = {
   selectedIds: string[];
   selectedCount: number;
   openMessageId: string | null;
+  folderTotal: number;
+  unreadCount: number;
+  loadedCount: number;
   updatedAt: number;
 };
 
@@ -224,9 +227,12 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
       selectedIds: [...selectedIds],
       selectedCount: selectedIds.length,
       openMessageId: selected?.id ?? null,
+      folderTotal: mailboxStats.total,
+      unreadCount: mailboxStats.unread,
+      loadedCount: Math.min(mailboxStats.loaded, mailboxStats.total),
       updatedAt: Date.now(),
     });
-  }, [onMailboxContextChange, profileId, folder, selectedIds, selected]);
+  }, [onMailboxContextChange, profileId, folder, selectedIds, selected, mailboxStats.total, mailboxStats.unread, mailboxStats.loaded]);
 
   async function openMessage(message: MailRow) {
     setBusy(true); setError(""); setNotice("");

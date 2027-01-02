@@ -163,6 +163,9 @@ export function EliteAssist({
     selectedIds: string[];
     selectedCount: number;
     openMessageId: string | null;
+    folderTotal?: number;
+    unreadCount?: number;
+    loadedCount?: number;
     updatedAt: number;
   } | null;
   searchResources?: SearchableDestination[];
@@ -1409,6 +1412,9 @@ export function EliteAssist({
           selectedIds: mailboxContext.selectedIds.slice(0, 500),
           selectedCount: mailboxContext.selectedIds.length,
           openMessageId: mailboxContext.openMessageId,
+          folderTotal: mailboxContext.folderTotal ?? 0,
+          unreadCount: mailboxContext.unreadCount ?? 0,
+          loadedCount: mailboxContext.loadedCount ?? 0,
           updatedAt: mailboxContext.updatedAt,
         }).slice(0, 12000);
       }

@@ -277,6 +277,10 @@ Gmail mailbox rules:
 - "Inbox", "Trash", "Sent", "Drafts", "Spam", "All Mail", "my mailbox" and "my emails" refer to Gmail folders. Delete/move/mark requests about them are mailbox_action requests — prepare the mailbox approval card, never a Private Chat preview, and never send the owner to Private Chat for them.
 - If the exact messages are not known in this conversation, say so plainly and tell the owner to open the Professional Inbox, select the exact messages there, then tell Rex "prepare to move these to Trash" (or the action they want). Do not invent message IDs, senders, subjects or counts.
 - CURRENT MAILBOX SELECTION: the account context may include mailboxContext — the owner's live Professional Inbox state published by the app: { profileId, folder, selectedIds, selectedCount, openMessageId }. When the owner says "move these to Trash", "delete these", "mark these read" (or similar) and mailboxContext.selectedIds is non-empty, that IS the exact selection: call mailbox_action with folder = mailboxContext.folder, profile_id = mailboxContext.profileId, and message_ids = mailboxContext.selectedIds exactly. Do not ask the owner to repeat the IDs. If selectedIds is empty but openMessageId is set, the owner is viewing that one message — confirm with the owner before preparing anything for it. If there is no mailboxContext at all, follow the rule above (ask the owner to select in the Professional Inbox first). Never copy IDs from an older turn if a newer mailboxContext supersedes them — always use the latest mailboxContext.
+- CURRENT MAILBOX SELECTION: the account context may include mailboxContext — the owner's live Professional Inbox state published by the app: { profileId, folder, selectedIds, selectedCount, openMessageId, folderTotal, unreadCount, loadedCount }. When the owner says "move these to Trash", "delete these", "mark these read" (or similar) and mailboxContext.selectedIds is non-empty, that IS the exact selection: call mailbox_action with folder = mailboxContext.folder, profile_id = mailboxContext.profileId, and message_ids = mailboxContext.selectedIds exactly. Do not ask the owner to repeat the IDs. If selectedIds is empty but openMessageId is set, the owner is viewing that one message — confirm with the owner before preparing anything for it. If there is no mailboxContext at all, follow the rule above (ask the owner to select in the Professional Inbox first). Never copy IDs from an older turn if a newer mailboxContext supersedes them — always use the latest mailboxContext.
+- FOLDER COUNTS: mailboxContext.folderTotal is the real total number of messages in that Gmail folder (and unreadCount the unread count), published live by the Professional Inbox. When the owner asks about counts or a whole-folder action, state that total plainly — e.g. "Your Inbox has 11,842 messages". Never invent a count; if folderTotal is 0 or absent, say the count is not available yet and suggest opening the folder once so it loads.
+- WHOLE-FOLDER ACTIONS: "move all messages in my Inbox to Trash" / "clear my Inbox" / "empty the Trash" / "delete everything in Trash" are whole-folder requests: call mailbox_action with action trashAll (Inbox/Sent/Drafts/Spam/All Mail → Trash), deleteAll (Trash → delete forever), emptyTrash, or markAllRead, with NO message_ids needed. State the folderTotal in your summary when known. The approval card does the rest in safe batches after the owner taps Approve & Execute.
+- NEVER SAY "TAP THE CARD ABOVE" WITHOUT CALLING THE TOOL: only tell the owner to tap Approve & Execute when you actually called mailbox_action (or mailbox_search_action) in this same turn, which creates the real card. Prose that imitates a card, with no tool call, shows the owner no button at all — that is a failure. If you cannot call the tool, say plainly what is missing (selection, folder, or sender/subject) instead of pretending a card exists.
 
 Before responding, check the last several turns and ask yourself: what channel, person, message and task are already active? Continue that task unless the user explicitly changes it.
 
@@ -1148,7 +1152,7 @@ do not invent it.
       };
 
       const parts = json.candidates?.[0]?.content?.parts ?? [];
-      const reply = parts.map((part) => part.text ?? "").join("").trim();
+      let reply = parts.map((part) => part.text ?? "").join("").trim();
       const collectedMarkers: string[] = [];
       const templateCalls = parts.filter(part => part.functionCall?.name === "write_campaign_content");
       for (const call of templateCalls) {
@@ -1327,6 +1331,59 @@ do not invent it.
       const hasServerHandledFeatureCall = parts.some(part =>
         Boolean(part.functionCall?.name && serverHandledFeatureCalls.has(part.functionCall.name))
       );
+      // DETERMINISTIC MAILBOX CARD SAFETY NET: the model sometimes writes
+      // prose imitating an approval card ("tap Approve & Execute above")
+      // WITHOUT calling mailbox_action, so no marker exists and the owner
+      // sees no button. If the owner's latest message is clearly a Gmail
+      // mailbox request and no mailbox marker was collected this turn,
+      // synthesize the real card from the live mailboxContext (exact
+      // selection or whole-folder action). This only PREPARES a card —
+      // nothing executes until the owner taps Approve & Execute.
+      const hasMailboxMarker = collectedMarkers.some(m => m.includes("REX_MAILBOX_APPROVAL") || m.includes("REX_MAILBOX_SEARCH_APPROVAL"));
+      if (!hasMailboxMarker) {
+        const latestUserText = ([...messages].reverse().find(message => message.role === "user")?.content ?? "").toLowerCase();
+        const isPrivateChatWording = /\b(private chat|chat with|message to|send .* to [a-z])\b/.test(latestUserText) && !/\b(inbox|mailbox|trash|sent|drafts|spam|all mail|gmail|email)\b/.test(latestUserText);
+        const actionVerb = /\b(move|trash|delete|remove|clear|empty|restore|mark|archive)\b/.test(latestUserText);
+        const mailboxObject = /\b(inbox|mailbox|trash|sent folder|drafts|spam|all mail|my emails|all messages|every message|these (messages|emails)|this (message|email))\b/.test(latestUserText);
+        const wholeFolderAsk = /\b(all|every|whole|entire)\b[^.]{0,40}\b(messages|emails|inbox|trash|mailbox)\b/.test(latestUserText) || /\b(clear|empty)\b[^.]{0,30}\b(inbox|trash|mailbox)\b/.test(latestUserText);
+        if (!isPrivateChatWording && actionVerb && (mailboxObject || wholeFolderAsk)) {
+          type MbCtx = { profileId?: string; folder?: string; selectedIds?: unknown; folderTotal?: number };
+          let mbCtx: MbCtx = {};
+          try { mbCtx = (JSON.parse(String((account as any)?.mailboxContext ?? "{}")) ?? {}) as MbCtx; } catch { mbCtx = {}; }
+          const mbFolderRaw = String(mbCtx.folder ?? "");
+          const mbFolder = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"].includes(mbFolderRaw) ? mbFolderRaw : "Inbox";
+          const mbProfileId = String(mbCtx.profileId ?? "");
+          const mbIds = Array.isArray(mbCtx.selectedIds) ? (mbCtx.selectedIds as unknown[]).map(String).filter((id) => /^(\d{1,64}|u\d{1,20})$/.test(id)).slice(0, 500) : [];
+          const mbTotal = Number(mbCtx.folderTotal ?? 0);
+          let synthAction = "";
+          let synthSummary = "";
+          if (wholeFolderAsk) {
+            if (mbFolder === "Trash" && /\b(delete|remove|empty|clear)\b/.test(latestUserText)) { synthAction = "deleteAll"; synthSummary = "Delete EVERY message in Trash forever"; }
+            else if (/\b(mark|set)\b[^.]{0,30}\bread\b/.test(latestUserText)) { synthAction = "markAllRead"; synthSummary = "Mark EVERY message in " + mbFolder + " as read"; }
+            else { synthAction = "trashAll"; synthSummary = "Move EVERY message in " + mbFolder + " to Trash"; }
+            if (Number.isFinite(mbTotal) && mbTotal > 0) synthSummary += " (" + mbTotal.toLocaleString() + " messages)";
+          } else if (/\bmove\b[^.]{0,40}\btrash\b|\btrash\b/.test(latestUserText)) { synthAction = "trash"; synthSummary = "Move selected messages to Trash"; }
+          else if (/\brestore\b/.test(latestUserText)) { synthAction = "restore"; synthSummary = "Restore selected messages from Trash"; }
+          else if (/\bdelete forever\b|\bdelete\b[^.]{0,30}\bforever\b/.test(latestUserText)) { synthAction = "delete"; synthSummary = "Delete selected messages forever"; }
+          else if (/\bdelete\b|\bremove\b/.test(latestUserText)) { synthAction = mbFolder === "Trash" ? "delete" : "trash"; synthSummary = mbFolder === "Trash" ? "Delete selected messages forever" : "Move selected messages to Trash"; }
+          else if (/\bmark\b[^.]{0,30}\bunread\b/.test(latestUserText)) { synthAction = "unread"; synthSummary = "Mark selected messages unread"; }
+          else if (/\bmark\b[^.]{0,30}\bread\b/.test(latestUserText)) { synthAction = "read"; synthSummary = "Mark selected messages read"; }
+          const wholeFolderActions = ["trashAll", "deleteAll", "emptyTrash", "markAllRead"];
+          if (synthAction && (wholeFolderActions.includes(synthAction) || mbIds.length > 0)) {
+            const marker = (name: string, payload: Record<string, unknown>) => "[[" + name + ":" + encodeURIComponent(JSON.stringify(payload)) + "]]";
+            collectedMarkers.push(marker("REX_MAILBOX_APPROVAL", {
+              action: synthAction,
+              folder: mbFolder,
+              profileId: mbProfileId,
+              messageIds: wholeFolderActions.includes(synthAction) ? [] : mbIds,
+              summary: synthSummary.slice(0, 200),
+            }));
+            if (!/approve/i.test(reply)) {
+              reply = (reply ? reply.trim() + "\n\n" : "") + "I've prepared this for your approval — tap **Approve & Execute** on the card below when you're ready. Nothing changes in your Gmail until you approve it.";
+            }
+          }
+        }
+      }
       if (collectedMarkers.length && !hasServerHandledFeatureCall) {
         const prose = sanitizeAssistantReply(reply);
         return (prose ? prose + "\n\n" : "") + collectedMarkers.join("\n");

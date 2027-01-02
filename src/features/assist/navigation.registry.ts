@@ -82,6 +82,8 @@ export const NAVIGATION_DESTINATIONS: readonly NavDestination[] = [
   { place: "snippets-add", purpose: "Open Snippets with the add-template form ready so the user can save message bodies Rex prepared", parent: "snippets", kind: "action" },
   { place: "chat", purpose: "Private Chat inbox", kind: "panel" },
   { place: "chat-settings", purpose: "Private Chat settings", parent: "chat", kind: "settings" },
+  { place: "professional-inbox", purpose: "PROFESSIONAL INBOX — the owner's real connected Gmail mailbox (folders: Inbox, Sent, Drafts, Spam, All Mail, Trash) with email folders, counts, search, tap-to-open/read/reply, and Move to Trash / Restore / Delete forever actions. Use for: 'take me to my inbox', 'open my Gmail mailbox', 'open Professional Inbox', 'show my emails', 'my Gmail folders'. This is NOT Private Chat, NOT the notifications bell, and NOT campaign sending. Moving/deleting inside it still needs the mailbox approval card.", kind: "studio" },
+  { place: "mailbox", purpose: "Alias for professional-inbox: the owner's connected Gmail mailbox (Inbox/Sent/Drafts/Spam/All Mail/Trash). NOT Private Chat and NOT the notifications bell.", kind: "studio" },
   { place: "hotspot", purpose: "Hotspot / team sharing access and seats", kind: "panel" },
   { place: "support", purpose: "Open the in-app Support and Appeals centre for help requests and account or workspace issues.", kind: "panel" },
   { place: "support-contact", purpose: "Open the public Elite Connectere Support contact page with the verified support email address and inquiry form.", kind: "page" },

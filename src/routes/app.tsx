@@ -1224,6 +1224,9 @@ function Workspace() {
     selectedIds: string[];
     selectedCount: number;
     openMessageId: string | null;
+    folderTotal: number;
+    unreadCount: number;
+    loadedCount: number;
     updatedAt: number;
   } | null>(null);
   const [planner, setPlanner] = useState<PlannerItem[]>([]);
@@ -4574,6 +4577,20 @@ function removeCategory(kind: "duplicate" | "risky") {
               window.setTimeout(() => document.querySelector('[data-tour="templates"]')?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
             } else if (p === "notifications-bell") {
               setPanel("bell");
+            } else if (p === "professional-inbox" || p === "mailbox") {
+              // Rex navigation to the real Gmail mailbox. Close Rex/studios
+              // first, then open the Professional Inbox (Gmail folders).
+              setAssistOpen(false);
+              setRexStudioOpen(false);
+              setFeatureStudio(null);
+              setRadarOpen(false);
+              setVaultOpen(false);
+              setStudioOpen(false);
+              setChatOpen(false);
+              setChatSettingsOpen(false);
+              setTeamOpen(false);
+              setPanel("none");
+              setInboxOpen(true);
             } else if (p === "learn-more") {
               navigate({ to: "/learn-more" });
             } else if (p === "privacy") {
