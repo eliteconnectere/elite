@@ -444,13 +444,21 @@ export async function updateProfessionalMailboxMessages(
 
     // Resolve stable Gmail IDs to UIDs in the selected folder with ONE
     // search per batch of 50 IDs instead of one search per message.
+    // IMAP SEARCH syntax: an OR needs exactly two operands, so a flat
+    // "OR a OR b OR c" chain is rejected by Gmail ("Could not parse
+    // command"). Build a properly nested binary tree instead:
+    //   (OR (OR a b) (OR c d)) ... with parentheses around each pair.
     const resolveUids = async (stableIds: string[]): Promise<number[]> => {
       const resolved: number[] = [];
       for (let i = 0; i < stableIds.length; i += 50) {
         checkDeadline();
         const batch = stableIds.slice(i, i + 50);
-        const terms = batch.map((id) => `X-GM-MSGID ${id}`).join(" OR ");
-        const criteria = batch.length === 1 ? terms : `OR ${terms}`;
+        const orTree = (terms: string[]): string => {
+          if (terms.length === 1) return terms[0]!;
+          const mid = Math.floor(terms.length / 2);
+          return `(OR ${orTree(terms.slice(0, mid))} ${orTree(terms.slice(mid))})`;
+        };
+        const criteria = orTree(batch.map((id) => `X-GM-MSGID ${id}`));
         const found = await imapCommand(socket, "M011", `UID SEARCH ${criteria}`);
         resolved.push(...parseSearchUids(found));
       }
