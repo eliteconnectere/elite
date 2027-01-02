@@ -71,6 +71,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
   const [notice, setNotice] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [actionBusy, setActionBusy] = useState(false);
+  const [actionProgress, setActionProgress] = useState<{ label: string; percent: number | null; done: number; total: number } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
@@ -272,6 +273,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
     if ((action === "delete" || action === "emptyTrash" || action === "deleteAll") && !window.confirm(action === "emptyTrash" || action === "deleteAll" ? "Permanently delete everything currently in Trash? This cannot be undone." : "Permanently delete the selected messages? This cannot be undone.")) return;
     if (action === "trashAll" && !window.confirm("Move EVERY message currently in " + folder + " (" + mailboxStats.total + " emails) to Trash? This runs in batches until the folder is empty. You can restore them from Trash later.")) return;
     setActionBusy(true); setError(""); setNotice("");
+    setActionProgress({ label: "Preparing Gmail action", percent: 0, done: 0, total: wholeFolder ? mailboxStats.total : selectedIds.length });
     // Safety timeout: if Gmail/the network ever stalls, stop waiting after
     // 120s with a clear message instead of hanging forever with every
     // button greyed out. The server action also stops itself at 90s.
@@ -318,8 +320,10 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
       // empty (or Gmail stalls). One server call handles the loop for
       // trashAll/deleteAll/emptyTrash; selected actions chunk by 100 here.
       if (action === "trashAll" || action === "deleteAll" || action === "emptyTrash") {
+        setActionProgress({ label: action === "emptyTrash" || action === "deleteAll" ? "Permanently deleting messages from Trash" : "Moving messages to Trash", percent: null, done: 0, total: mailboxStats.total });
         setNotice("Moving the whole folder in batches — this can take a few minutes for thousands of messages. Keep this screen open…");
         const result = await updateProfessionalMessages({ data: { profileId, folder, messageIds: [], action } }) as { updated?: number; remaining?: number; verified?: boolean };
+        setActionProgress({ label: result.verified ? "Gmail confirmed the whole-folder action" : "Gmail batch paused — partial progress saved", percent: 100, done: result.updated ?? 0, total: mailboxStats.total });
         if (result.verified) {
           applyInstantly([]);
           setNotice(action === "trashAll"
@@ -337,18 +341,22 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
         ? [selectedIds]
         : Array.from({ length: Math.ceil(selectedIds.length / 100) }, (_, index) => selectedIds.slice(index * 100, (index + 1) * 100));
       const results = [];
+      setActionProgress({ label: "Processing selected messages", percent: 0, done: 0, total: selectedIds.length });
       for (let index = 0; index < chunks.length; index += 1) {
         const messageIds = chunks[index]!;
         const doneCount = index * 100;
         setNotice(action === "markAllRead"
           ? "Working on the whole folder in Gmail…"
           : `Moving ${Math.min(doneCount + messageIds.length, selectedIds.length)} of ${selectedIds.length} message(s)…`);
+        setActionProgress({ label: action === "delete" ? "Deleting selected messages" : action === "trash" ? "Moving selected messages to Trash" : action === "restore" ? "Restoring selected messages" : "Updating selected messages", percent: Math.round((doneCount / selectedIds.length) * 100), done: doneCount, total: selectedIds.length });
         const chunkResult = await updateProfessionalMessages({ data: { profileId, folder, messageIds, action } });
         results.push(chunkResult);
         // Gmail has confirmed this batch — reflect it on screen instantly.
         // For whole-folder actions the server reports how many it updated;
         // the forced recount below then makes the numbers exact.
         if (action !== "markAllRead") applyInstantly(messageIds);
+        const completedCount = Math.min(doneCount + messageIds.length, selectedIds.length);
+        setActionProgress({ label: "Gmail confirmed " + completedCount.toLocaleString() + " of " + selectedIds.length.toLocaleString() + " messages", percent: Math.round((completedCount / selectedIds.length) * 100), done: completedCount, total: selectedIds.length });
       }
       const result = {
         updated: results.reduce((sum, item) => sum + item.updated, 0),
@@ -373,7 +381,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
       // from the beginning.
       setRefreshKey((value) => value + 1);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Mailbox action failed."); }
-    finally { window.clearTimeout(timeoutId); setActionBusy(false); }
+    finally { window.clearTimeout(timeoutId); setActionBusy(false); setActionProgress(null); }
   }
 
   function toggleSelected(id: string) {
@@ -412,6 +420,19 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
 
           {error && <div className="mx-4 mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><span>{error}</span></div>}
           {notice && <div className="mx-4 mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-800">{notice}</div>}
+          {actionProgress && (
+            <div role="status" aria-live="polite" className="mx-4 mt-3 rounded-xl border border-line bg-soft p-3">
+              <div className="mb-2 flex items-center justify-between gap-3 text-[11px] font-semibold text-ink">
+                <span>{actionProgress.label}</span>
+                {actionProgress.percent === null ? <span className="text-ink-soft">Working…</span> : <span className="tabular-nums">{actionProgress.percent}%</span>}
+              </div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-white" role="progressbar" aria-label="Gmail message operation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={actionProgress.percent ?? undefined}>
+                <div className={actionProgress.percent === null ? "h-full w-1/3 rounded-full bg-brand animate-[progress-indeterminate_1.2s_ease-in-out_infinite]" : "h-full rounded-full bg-brand transition-[width] duration-300 ease-out"} style={actionProgress.percent === null ? undefined : { width: actionProgress.percent + "%" }} />
+              </div>
+              {actionProgress.total > 0 && <p className="mt-1.5 text-[10px] text-ink-soft">{actionProgress.done.toLocaleString()} of {actionProgress.total.toLocaleString()} confirmed</p>}
+            </div>
+          )}
+
 
           <div className="flex min-h-0 flex-1">
             <div ref={listScrollRef} onScroll={(event) => { const node = event.currentTarget; if (hasMore && !loading && !loadingMore && node.scrollHeight - node.scrollTop - node.clientHeight < 220) void loadMessages(nextOffset, true); }} className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
