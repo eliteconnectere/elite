@@ -11,7 +11,10 @@ type RexPlanStep = {
 // The receipt table is reserved exclusively for the two user-approved sends:
 // email campaign execution/scheduling and Private Chat message delivery.
 // Every reversible workspace action must execute directly in its native handler.
-const ACTIONS = new Set(["prepare_campaign", "schedule_campaign", "send_private_chat"]);
+// mailbox_action was added so Rex mailbox moves/deletes (trash, restore,
+// read/unread, delete forever, empty trash) also require the owner's tapped
+// approval bound to the exact folder + message IDs — never accidental.
+const ACTIONS = new Set(["prepare_campaign", "schedule_campaign", "send_private_chat", "mailbox_action"]);
 
 function cleanText(value: unknown, max: number): string {
   return String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
@@ -54,7 +57,11 @@ export const createRexOperationApproval = createServerFn({ method: "POST" })
         ? Object.fromEntries(Object.entries(step.scope).slice(0, 24).map(([key, value]) => [
             cleanText(key, 48),
             typeof value === "string"
-              ? key === "body" || key === "content"
+              ? key === "messageIds"
+                // Joined Gmail IDs can run to thousands of chars (500 IDs x ~20 chars).
+                // Cutting them at 500 would silently change the approved scope.
+                ? value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 20_000)
+                : key === "body" || key === "content"
                 ? value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007f]/g, "").trim().slice(0, key === "body" ? 20_000 : 1_800)
                 : cleanText(value, 500)
               :

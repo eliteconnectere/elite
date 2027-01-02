@@ -7,6 +7,7 @@ import { showTip } from "@/features/workspace/HandTour";
 import { askEliteAssist, type AssistAccount, type AssistMsg } from "@/lib/assist.functions";
 import { sendPrivateChatMessageForRex } from "@/lib/chat.functions";
 import { createRexOperationApproval, consumeRexOperationApproval, finishRexOperationApproval, readPrivateChatForRex, readRexWorkspaceData } from "@/lib/rex.operator.functions";
+import { executeApprovedRexMailboxAction } from "@/lib/professional-mailbox.functions";
 import { getLocalRexConfig } from "@/features/assist/local-memory";
 import { appendLocalRexConversationMessages, buildLocalRexMemoryContext, deleteLocalRexMemoryEntry, getLocalRexConversation, getLocalRexMemorySettings, listLocalRexConversations, saveLocalRexMemoryEntry, type RexMemorySettings } from "@/features/assist/local-memory";
 import { NAVIGATION_DESTINATIONS } from "@/features/assist/navigation.registry";
@@ -288,6 +289,64 @@ export function EliteAssist({
 
   /** Gemini sometimes invents fake [[APPROVE ...]] text. Only registered REX_* markers render as pills. */
   
+  async function approveMailboxFromCard(payload: { action: string; folder: string; profileId: string; messageIds: string[]; summary?: string | undefined }) {
+    if (busy) return;
+    setBusy(true);
+    let approvalId = "";
+    let finished = false;
+    try {
+      const actionLabels: Record<string, string> = {
+        trash: "Move to Trash", restore: "Restore to Inbox", read: "Mark read", unread: "Mark unread",
+        delete: "Delete forever", emptyTrash: "Empty Trash", markAllRead: "Mark all read",
+      };
+      const label = actionLabels[payload.action] ?? payload.action;
+      const plan = [{
+        action: "mailbox_action",
+        label: label + " in " + payload.folder + (payload.action === "emptyTrash" || payload.action === "markAllRead" ? " (whole folder)" : " (" + payload.messageIds.length + " message(s))"),
+        scope: {
+          mailboxAction: payload.action,
+          folder: payload.folder,
+          profileId: payload.profileId,
+          messageIds: payload.messageIds.join(","),
+        },
+      }];
+      const receipt = await createRexOperationApproval({ data: {
+        title: label + " — " + payload.folder,
+        summary: payload.summary?.trim() || plan[0]!.label + ". Nothing changes in Gmail until you tap Approve & Execute.",
+        plan,
+      } });
+      approvalId = receipt.approval.id;
+      const result = await executeApprovedRexMailboxAction({ data: {
+        approvalId,
+        profileId: payload.profileId,
+        folder: payload.folder,
+        action: payload.action,
+        messageIds: payload.messageIds,
+      } }) as { updated?: number; verified?: boolean };
+      const ok = result?.verified === true;
+      await finishRexOperationApproval({ data: { approvalId, ok, result: ok ? label + " completed in " + payload.folder + " (" + (result?.updated ?? payload.messageIds.length) + " message(s))." : label + " was not fully confirmed by Gmail in " + payload.folder + "." } });
+      finished = true;
+      const doneTag = "[[REX_MAILBOX_APPROVAL:" + encodeURIComponent(JSON.stringify(payload)) + "]]";
+      setMsgs(current => current.map(message => message.role === "assistant" && message.content.includes(doneTag)
+        ? { ...message, content: message.content.replace(doneTag, "[[REX_MAILBOX_DONE]]") }
+        : message));
+      const reply = ok
+        ? "Done — " + label.toLowerCase() + " completed in " + payload.folder + " (" + (result?.updated ?? payload.messageIds.length) + " message(s) updated). Open the mailbox to see it live."
+        : label + " ran but Gmail did not fully confirm it in " + payload.folder + ". Please check the folder before repeating it.";
+      setMsgs(current => [...current, { role: "assistant", content: reply }]);
+      await persistMessage("assistant", reply);
+      if (ok) toast.success(label + " completed in " + payload.folder + "."); else toast.error(label + " was not fully confirmed.");
+    } catch (error) {
+      if (approvalId && !finished) {
+        try { await finishRexOperationApproval({ data: { approvalId, ok: false, result: "Approved mailbox action failed before Gmail confirmed it. No change was confirmed." } }); } catch {}
+      }
+      const reply = error instanceof Error ? error.message : "The approved mailbox action could not be completed. Nothing was confirmed as changed in Gmail.";
+      setMsgs(current => [...current, { role: "assistant", content: reply }]);
+      await persistMessage("assistant", reply);
+      toast.error("Mailbox action failed.");
+    } finally { setBusy(false); }
+  }
+
   async function approveChatMessage(payload: { recipient: string; body: string }) {
     if (busy) return;
     const recipient = String(payload.recipient ?? "").trim().replace(/^@/, "");
@@ -2085,6 +2144,8 @@ export function EliteAssist({
                 );
               }}
               onApproveCampaign={(id, scheduledAt, mode) => void approveCampaignFromCard(id, scheduledAt, mode)}
+              onApproveMailbox={(payload) => void approveMailboxFromCard(payload)}
+              onCancelMailbox={(payload) => { const tag = "[[REX_MAILBOX_APPROVAL:" + encodeURIComponent(JSON.stringify(payload)) + "]]"; setMsgs(current => current.map(message => message.role === "assistant" && message.content.includes(tag) ? { ...message, content: message.content.replace(tag, "[[REX_MAILBOX_CANCELLED]]") } : message)); }}
               onApproveAction={(id) => void approveActionFromCard(id)}
               onApproveChat={(payload) => void approveChatMessage(payload)}
               onApproveChatRead={(payload) => void approveChatRead(payload)}
@@ -2217,6 +2278,8 @@ function AssistantReply({
   onGo,
   onMore,
   onApproveCampaign,
+  onApproveMailbox,
+  onCancelMailbox,
   onApproveAction,
   onApproveChat,
   onApproveChatRead,
@@ -2245,6 +2308,8 @@ function AssistantReply({
   onGo: (place: string) => void;
   onMore: () => void;
   onApproveCampaign: (id: string, scheduledAt: string, mode?: "send" | "schedule") => void;
+  onApproveMailbox: (payload: { action: string; folder: string; profileId: string; messageIds: string[]; summary?: string | undefined }) => void;
+  onCancelMailbox: (payload: { action: string; folder: string; profileId: string; messageIds: string[]; summary?: string | undefined }) => void;
   onApproveAction: (id: string) => void;
   onApproveChat: (payload: { recipient: string; body: string }) => void;
   onApproveChatRead: (payload: { contactName: string; limit: number }) => void;
@@ -2268,7 +2333,7 @@ function AssistantReply({
   onCancelLogout: () => void;
 }) {
   // Legacy routine-action approval cards are suppressed. Send approvals and the existing Logout confirmation remain visible.
-  content = content.replace(/\[\[REX_(?!CHAT_APPROVAL|LOGOUT_APPROVAL|UTILITY_APPROVAL|UTILITY_DONE|UTILITY_CANCELLED|UTILITY_FAILED|UTILITY_EXPIRED)[A-Z0-9_]+(?:_APPROVAL)?(?::[^\]]*)?\]\]/gi, "");
+  content = content.replace(/\[\[REX_(?!CHAT_APPROVAL|LOGOUT_APPROVAL|UTILITY_APPROVAL|UTILITY_DONE|UTILITY_CANCELLED|UTILITY_FAILED|UTILITY_EXPIRED|MAILBOX_APPROVAL|MAILBOX_DONE|MAILBOX_CANCELLED)[A-Z0-9_]+(?:_APPROVAL)?(?::[^\]]*)?\]\]/gi, "");
   const m = content.match(/\[\[SHOW:([a-z0-9-]+)\]\]/i);
   const g = content.match(/\[\[GO:([a-z0-9-]+)\]\]/i);
   const destinationLabelMarker = content.match(/\[\[DESTINATION_LABEL:([^\]]+)\]\]/i);
@@ -2293,6 +2358,26 @@ function AssistantReply({
       const value = JSON.parse(decodeURIComponent(utilityApproval[1])) as { action?: unknown; count?: unknown };
       if (value.action === "remove_first_validated" && Number.isInteger(value.count) && Number(value.count) > 0 && Number(value.count) <= 20000) {
         utilityPayload = { action: "remove_first_validated", count: Number(value.count) };
+      }
+    }
+  } catch {}
+  const mailboxApproval = content.match(/\[\[REX_MAILBOX_APPROVAL:([^\]]+)\]\]/i);
+  const mailboxDone = content.includes("[[REX_MAILBOX_DONE]]");
+  const mailboxCancelled = content.includes("[[REX_MAILBOX_CANCELLED]]");
+  let mailboxPayload: { action: string; folder: string; profileId: string; messageIds: string[]; summary?: string | undefined } | null = null;
+  try {
+    if (mailboxApproval?.[1]) {
+      const value = JSON.parse(decodeURIComponent(mailboxApproval[1])) as { action?: unknown; folder?: unknown; profileId?: unknown; messageIds?: unknown; summary?: unknown };
+      const validActions = ["trash", "restore", "read", "unread", "delete", "emptyTrash", "markAllRead"];
+      const validFolders = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"];
+      if (typeof value.action === "string" && validActions.includes(value.action) && typeof value.folder === "string" && validFolders.includes(value.folder)) {
+        mailboxPayload = {
+          action: value.action,
+          folder: value.folder,
+          profileId: typeof value.profileId === "string" ? value.profileId : "",
+          messageIds: Array.isArray(value.messageIds) ? value.messageIds.map(String).filter((id) => /^(\d{1,64}|u\d{1,20})$/.test(id)).slice(0, 500) : [],
+          summary: typeof value.summary === "string" ? value.summary : undefined,
+        };
       }
     }
   } catch {}
@@ -2429,7 +2514,7 @@ function AssistantReply({
   try { if (chatApproval?.[1]) { const value = JSON.parse(decodeURIComponent(chatApproval[1])) as { recipient?: unknown; body?: unknown }; if (typeof value.recipient === "string" && typeof value.body === "string") chatPayload = { recipient: value.recipient, body: value.body }; } } catch {}
   const [alreadyApproved] = useState(() => { const id = campaignApproval?.[1]; if (!id || typeof window === "undefined") return false; try { return Boolean(window.localStorage.getItem("rex-approved-campaign:" + id)); } catch { return false; } });
   const text = content
-    .replace(/\[\[(SHOW|GO|SUGGEST|APPROVE_CAMPAIGN|CAMPAIGN_APPROVED|REX_APPROVAL|REX_APPROVED|REX_EXPIRED|REX_ACTION_DONE|REX_CHAT_APPROVAL|REX_CHAT_READ_APPROVAL|REX_WORKSPACE_READ_APPROVAL|REX_WORKSPACE_EXPORT_APPROVAL|REX_ACTIVE_WORKSPACE_READ_APPROVAL|REX_ACTIVE_WORKSPACE_EXPORT_APPROVAL|REX_IMPORT_APPROVAL|REX_TEMPLATE_WRITE_APPROVAL|REX_SETTING_UPDATE_APPROVAL|REX_PLANNER_CREATE_APPROVAL|REX_SMART_FILL_APPROVAL|REX_MEMORY_DELETE_APPROVAL|REX_MEMORY_SAVE_APPROVAL|REX_LOGOUT_APPROVAL|REX_LOGOUT_CANCELLED|REX_LOGOUT_DONE|REX_LOGOUT_EXPIRED):[^\]]*\]\]/gi, "")
+    .replace(/\[\[(SHOW|GO|SUGGEST|APPROVE_CAMPAIGN|CAMPAIGN_APPROVED|REX_APPROVAL|REX_APPROVED|REX_EXPIRED|REX_ACTION_DONE|REX_CHAT_APPROVAL|REX_CHAT_READ_APPROVAL|REX_WORKSPACE_READ_APPROVAL|REX_WORKSPACE_EXPORT_APPROVAL|REX_ACTIVE_WORKSPACE_READ_APPROVAL|REX_ACTIVE_WORKSPACE_EXPORT_APPROVAL|REX_IMPORT_APPROVAL|REX_TEMPLATE_WRITE_APPROVAL|REX_SETTING_UPDATE_APPROVAL|REX_PLANNER_CREATE_APPROVAL|REX_SMART_FILL_APPROVAL|REX_MEMORY_DELETE_APPROVAL|REX_MEMORY_SAVE_APPROVAL|REX_LOGOUT_APPROVAL|REX_LOGOUT_CANCELLED|REX_LOGOUT_DONE|REX_LOGOUT_EXPIRED|REX_MAILBOX_APPROVAL|REX_MAILBOX_DONE|REX_MAILBOX_CANCELLED):[^\]]*\]\]/gi, "")
     .replace(/\[\[(?:REX_LOGOUT_APPROVAL|REX_LOGOUT_CANCELLED|REX_LOGOUT_DONE|REX_LOGOUT_EXPIRED)\]\]/gi, "")    .replace(/\[\[REX_[A-Z0-9_]+(?::[^\]]*)?\]\]/gi, "")
 
     .replace(/\[\[DESTINATION_LABEL:[^\]]*\]\]/gi, "")
@@ -2722,6 +2807,39 @@ function AssistantReply({
           </button>
         </div>
       )}
+      {mailboxPayload && !mailboxDone && !mailboxCancelled && (
+        <div className="mt-2 rounded-xl border border-brand/40 bg-brand/5 p-3">
+          <p className="text-[12px] font-bold text-ink">Ready — needs your approval</p>
+          <p className="mt-1 text-[12px] text-ink-soft">
+            {mailboxPayload.summary?.trim()
+              ? mailboxPayload.summary
+              : (mailboxPayload.action === "emptyTrash"
+                ? "Empty the whole Trash folder"
+                : mailboxPayload.action === "markAllRead"
+                  ? "Mark every message in " + mailboxPayload.folder + " as read"
+                  : mailboxPayload.action + " " + mailboxPayload.messageIds.length + " message(s) in " + mailboxPayload.folder)}
+            {" "}Nothing changes in Gmail until you tap Approve.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onApproveMailbox(mailboxPayload!)}
+              className="rounded-full bg-brand px-4 py-2 text-[12px] font-semibold text-primary-foreground"
+            >
+              Approve &amp; Execute
+            </button>
+            <button
+              type="button"
+              onClick={() => onCancelMailbox(mailboxPayload!)}
+              className="rounded-full border border-line bg-white px-4 py-2 text-[12px] font-semibold text-ink"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {mailboxDone && <span role="status" className="mt-2 inline-flex rounded-full bg-green-100 px-3 py-1.5 text-[12px] font-semibold text-green-800">✓ Approved — mailbox action completed</span>}
+      {mailboxCancelled && <span role="status" className="mt-2 inline-flex rounded-full bg-soft px-3 py-1.5 text-[12px] font-semibold text-ink-soft">Cancelled — nothing was changed in Gmail.</span>}
       {(campaignApproved || alreadyApproved) && <span role="status" className="mt-2 inline-flex rounded-full bg-green-100 px-3 py-1.5 text-[12px] font-semibold text-green-800">✓ {(campaignApproved?.[2] ?? (campaignApproval?.[1] && alreadyApproved ? window.localStorage.getItem("rex-approved-campaign:" + campaignApproval[1]) : null)) === "schedule" ? "Approved — scheduled" : "Approved — sending"}</span>}
       {g && (PLACE_LABEL[goId] || NAVIGATION_DESTINATIONS.some(destination => destination.place === goId) || goId.startsWith("tracker-run-") || goId.startsWith("rex-destination-") || goId.startsWith("rex-feature-")) && (
         <button

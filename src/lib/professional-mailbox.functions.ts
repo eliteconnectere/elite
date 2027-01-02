@@ -1,10 +1,26 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { getProfileRow } from "@/server/gmailProfiles.server";
+import { getProfileRow, listProfileRows } from "@/server/gmailProfiles.server";
 import { decryptConnectionKey } from "@/server/connectionKeyCrypto";
 
 const FOLDERS = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"] as const;
 type Folder = typeof FOLDERS[number];
+
+/**
+ * Resolves the mailbox to act on. When Rex prepares an action without naming
+ * a profile (the common case — the AI does not know the profile UUID), the
+ * owner's ONLY connected Gmail mailbox is used. With several connected
+ * mailboxes and no profile named, execution refuses rather than guessing,
+ * so mail can never be moved in the wrong account.
+ */
+async function resolveMailboxProfileId(userId: string, profileId: string): Promise<string> {
+  const requested = String(profileId ?? "").trim();
+  if (requested) return requested;
+  const rows = await listProfileRows(userId, "google_mail");
+  if (rows.length === 1) return rows[0]!.id;
+  if (rows.length === 0) throw new Error("No Gmail account is connected yet. Connect one in Inbox Cleanup first — nothing was changed in Gmail.");
+  throw new Error("You have more than one connected Gmail account, so Rex needs to know which mailbox to use. Open that mailbox, then ask Rex again — nothing was changed in Gmail.");
+}
 
 async function mailboxContext(userId: string, profileId: string) {
   const profile = await getProfileRow(userId, "google_mail", profileId);
@@ -113,4 +129,69 @@ export const updateProfessionalMessages = createServerFn({ method: "POST" })
     const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
     const { updateProfessionalMailboxMessages } = await import("@/worker/inboxCleanupMail");
     return updateProfessionalMailboxMessages(profile.account_email, appPassword, data.folder, data.messageIds, data.action);
+  });
+
+/**
+ * Rex mailbox execution — ONLY after the owner's tapped approval.
+ * The approval receipt (rex_action_approvals) binds the exact action,
+ * folder, profile and message IDs; this handler re-verifies that binding
+ * against the consumed plan before touching Gmail, so nothing can be
+ * moved/deleted accidentally or by replaying an old approval.
+ * Scope format: { mailboxAction, folder, profileId, messageIds: "id,id,..." }
+ */
+export const executeApprovedRexMailboxAction = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { approvalId: string; profileId: string; folder: string; action: string; messageIds?: string[] }) => {
+    const approvalId = String(input?.approvalId ?? "").trim();
+    const profileId = String(input?.profileId ?? "").trim();
+    const folder = String(input?.folder ?? "Inbox");
+    const action = String(input?.action ?? "");
+    const messageIds = Array.isArray(input?.messageIds) ? input.messageIds.slice(0, 500).map(String) : [];
+    // profileId may be empty when Rex did not name a mailbox; the handler
+    // resolves it to the owner's only connected mailbox (or refuses when
+    // several are connected). An explicit profileId must be a real UUID.
+    if (!/^[0-9a-f-]{36}$/i.test(approvalId) || (profileId !== "" && !/^[0-9a-f-]{36}$/i.test(profileId)) || !FOLDERS.includes(folder as Folder) || !["read", "unread", "trash", "restore", "delete", "emptyTrash", "markAllRead"].includes(action)) {
+      throw new Error("Choose a valid mailbox action.");
+    }
+    if (action !== "emptyTrash" && action !== "markAllRead" && (!messageIds.length || messageIds.some((id) => !/^(\d{1,64}|u\d{1,20})$/.test(id)))) {
+      throw new Error("Select at least one valid message.");
+    }
+    return { approvalId, profileId, folder: folder as Folder, action: action as "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead", messageIds };
+  })
+  .handler(async ({ data, context }) => {
+    const { consumeRexOperationApproval } = await import("@/lib/rex.operator.functions");
+    const authorized = (await consumeRexOperationApproval({ data: { approvalId: data.approvalId } })) as any;
+    const plan: any[] = Array.isArray(authorized?.plan) ? authorized.plan : [];
+    const step = plan.find((s: any) => s?.action === "mailbox_action");
+    if (!step || plan.length !== 1) throw new Error("The approved mailbox plan did not match. Nothing was changed in Gmail.");
+    const scope = step.scope ?? {};
+    // Resolve the effective mailbox BEFORE comparing scopes: when the
+    // approved plan named no profile, the scope profile is "" and must be
+    // compared against the resolved mailbox, never against a raw "".
+    const effectiveProfileId = await resolveMailboxProfileId(context.userId, String(scope.profileId ?? data.profileId ?? ""));
+    const approvedIds = String(scope.messageIds ?? "").split(",").map((v: string) => v.trim()).filter(Boolean).sort();
+    const requestedIds = [...data.messageIds].sort();
+    const matches =
+      String(scope.mailboxAction ?? "") === data.action &&
+      String(scope.folder ?? "") === data.folder &&
+      (String(scope.profileId ?? "") === "" || String(scope.profileId ?? "") === effectiveProfileId) &&
+      (data.profileId === "" || data.profileId === effectiveProfileId) &&
+      (data.action === "emptyTrash" || data.action === "markAllRead" || approvedIds.join(",") === requestedIds.join(","));
+    if (!matches) throw new Error("The approved mailbox action did not match the preview. Nothing was changed in Gmail.");
+    const { profile, appPassword } = await mailboxContext(context.userId, effectiveProfileId);
+    const { updateProfessionalMailboxMessages } = await import("@/worker/inboxCleanupMail");
+    const results: any[] = [];
+    const chunks = data.action === "emptyTrash" || data.action === "markAllRead"
+      ? [data.messageIds]
+      : Array.from({ length: Math.ceil(data.messageIds.length / 100) }, (_, i) => data.messageIds.slice(i * 100, (i + 1) * 100));
+    for (const chunk of chunks) {
+      results.push(await updateProfessionalMailboxMessages(profile.account_email, appPassword, data.folder, chunk, data.action));
+    }
+    return {
+      updated: results.reduce((sum, r) => sum + (r?.updated ?? 0), 0),
+      remaining: results.reduce((sum, r) => sum + (r?.remaining ?? 0), 0),
+      verified: results.every((r) => r?.verified),
+      action: data.action,
+      folder: data.folder,
+    };
   });

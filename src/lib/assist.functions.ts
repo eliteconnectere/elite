@@ -895,6 +895,20 @@ do not invent it.
                   required: ["action"]
                 }
               }, {
+                name: "mailbox_action",
+                description: "Prepare a Gmail mailbox action for the owner to approve: move selected messages to Trash, restore from Trash, mark read/unread, delete forever, or empty Trash. This NEVER executes immediately: it only prepares an approval card showing the exact folder, action and message count. The owner must tap Approve before anything changes in Gmail. Use only when the owner clearly asks Rex to trash/delete/move/mark specific messages or a whole folder. Require a specific folder and either specific message IDs (from the mailbox the owner is viewing) or an explicit whole-folder request. If the owner is vague about which messages, ask which messages first instead of preparing.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: {
+                    action: { type: "STRING", enum: ["trash", "restore", "read", "unread", "delete", "emptyTrash", "markAllRead"], description: "trash=move to Trash, restore=move back to Inbox, delete=delete forever (Trash only), emptyTrash=empty the whole Trash, markAllRead=mark the whole folder read." },
+                    folder: { type: "STRING", enum: ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"] },
+                    profile_id: { type: "STRING", description: "Connected Gmail profile ID from the mailbox the owner is viewing." },
+                    message_ids: { type: "ARRAY", items: { type: "STRING" }, description: "Stable Gmail message IDs to act on. Omit only for emptyTrash/markAllRead whole-folder actions." },
+                    summary: { type: "STRING", description: "Short plain-language summary for the approval card, e.g. 'Move 12 messages in Inbox to Trash'." }
+                  },
+                  required: ["action", "folder"]
+                }
+              }, {
                 name: "read_private_chat",
                 description: "Read the user's own Private Chat messages when explicitly asked. If contact_name is omitted, summarize latest messages across connected conversations.",
                 parameters: { type: "OBJECT", properties: { contact_name: { type: "STRING" }, limit: { type: "INTEGER" } }, required: [] }
@@ -1217,6 +1231,24 @@ do not invent it.
           case "control_campaign":
             if (["pause","resume","stop"].includes(String(args.action ?? ""))) collectedMarkers.push("[[REX_CONTROL_CAMPAIGN:" + String(args.action) + "]]");
             break;
+          case "mailbox_action": {
+            const mbAction = String(args.action ?? "");
+            const mbFolder = String(args.folder ?? "");
+            const mbValidActions = ["trash", "restore", "read", "unread", "delete", "emptyTrash", "markAllRead"];
+            const mbValidFolders = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"];
+            const mbIds = Array.isArray(args.message_ids) ? (args.message_ids as unknown[]).map(String).filter((id) => /^(\d{1,64}|u\d{1,20})$/.test(id)).slice(0, 500) : [];
+            const mbWholeFolder = mbAction === "emptyTrash" || mbAction === "markAllRead";
+            if (mbValidActions.includes(mbAction) && mbValidFolders.includes(mbFolder) && (mbWholeFolder || mbIds.length > 0)) {
+              collectedMarkers.push(marker("REX_MAILBOX_APPROVAL", {
+                action: mbAction,
+                folder: mbFolder,
+                profileId: String(args.profile_id ?? ""),
+                messageIds: mbIds,
+                summary: String(args.summary ?? "").slice(0, 200),
+              }));
+            }
+            break;
+          }
           case "import_staged_recipients":
             collectedMarkers.push("[[REX_IMPORT_NOW]]");
             break;
