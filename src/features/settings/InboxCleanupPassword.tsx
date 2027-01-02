@@ -16,10 +16,9 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
   const status = useQuery({
     queryKey: ["inbox-cleanup-profile-status", profileId],
     queryFn: () => getInboxCleanupProfileStatus({ data: { profileId } }),
-    enabled,
+    enabled: true,
     refetchInterval: 30_000,
   });
-  if (!enabled) return null;
   const normalizedPassword = password.replace(/\s+/g, "");
   const canSave = normalizedPassword.length === 16 && /^[A-Za-z0-9]{16}$/.test(normalizedPassword);
   const connected = status.data?.connectionStatus === "connected";
@@ -73,7 +72,7 @@ export function InboxCleanupPasswordSetup({ profileId, email, enabled }: { profi
           {connected ? "Verified connection" : failed ? "Authentication failed" : "Not connected"}
         </span>
       </div>
-      <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">Enter the 16-character code generated in your Google Account. Elite will test it against Google's secure SMTP and IMAP servers first. The code is encrypted and saved only after both checks succeed.</p>
+      <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">Enter the 16-character code generated in your Google Account. Elite will test it against Google's secure SMTP and IMAP servers first. The code is encrypted and saved to your Elite account only after both checks succeed. Reserving, pausing, or disabling Inbox Cleanup does not delete this saved credential. Only “Remove Elite access” deletes it from Elite.</p>
       <form onSubmit={submitPassword} className="mt-3 space-y-2.5">
         <input type="email" name="username" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0" />
         <a href={GOOGLE_APP_PASSWORDS_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-brand/30 bg-brand-soft px-3 py-2.5 text-[12px] font-bold text-brand hover:bg-brand/10">
