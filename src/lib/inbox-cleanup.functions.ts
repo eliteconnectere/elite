@@ -27,7 +27,7 @@ export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
       .select("gmail_profile_id")
       .eq("user_id", context.userId);
     if (existingError) throw existingError;
-    const existingIds = new Set((existing ?? []).map((row: { gmail_profile_id: string }) => row.gmail_profile_id));
+    const existingIds = new Set<string>((existing ?? []).map((row: { gmail_profile_id: string }) => row.gmail_profile_id));
     const now = new Date().toISOString();
 
     // Update only non-secret settings on existing rows. Never upsert an existing
