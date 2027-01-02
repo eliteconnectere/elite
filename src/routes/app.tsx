@@ -2505,12 +2505,20 @@ function Workspace() {
       ...sentRecipientEmailsRef.current,
     ]);
     const sentCount = list.filter((e) => alreadySent.has(e.trim().toLowerCase())).length;
-    clearValidatedMarker(uid);
-    setRaw(list.join("\n"));
-    setRecipients([]);
-    setValidated(false);
-    setEditing(true);
-    setGenerated([]);
+    const selectedListText = list.join("\n");
+    const currentEmails = recipients.map((recipient) => recipient.email.trim().toLowerCase());
+    const selectedEmails = list.map((email) => email.trim().toLowerCase());
+    const sameValidatedList = validated && currentEmails.length === selectedEmails.length && currentEmails.every((email, index) => email === selectedEmails[index]);
+    setRaw(selectedListText);
+    if (!sameValidatedList) {
+      // A different saved list is a genuinely different recipient set; retain
+      // its validated status only when it is the exact currently validated set.
+      clearValidatedMarker(uid);
+      setRecipients([]);
+      setValidated(false);
+      setGenerated([]);
+    }
+    setEditing(!sameValidatedList);
     if (sentCount > 0) {
       const left = list.length - sentCount;
       toast.info(
@@ -5338,12 +5346,17 @@ function removeCategory(kind: "duplicate" | "risky") {
                           <button
                             key={s.savedAt}
                             onClick={() => {
-                              clearValidatedMarker(uid);
+                              const savedEmails = s.emails.split(/\\r?\\n/).map((email) => email.trim().toLowerCase()).filter(Boolean);
+                              const currentEmails = recipients.map((recipient) => recipient.email.trim().toLowerCase());
+                              const sameValidatedList = validated && currentEmails.length === savedEmails.length && currentEmails.every((email, index) => email === savedEmails[index]);
                               setRaw(s.emails);
-                              setRecipients([]);
-                              setValidated(false);
-                              setEditing(true);
-                              setGenerated([]);
+                              if (!sameValidatedList) {
+                                clearValidatedMarker(uid);
+                                setRecipients([]);
+                                setValidated(false);
+                                setGenerated([]);
+                              }
+                              setEditing(!sameValidatedList);
                               setPanel("none");
                             }}
                             className="flex w-full items-center gap-2 border-b border-line px-3.5 py-2.5 text-left last:border-b-0"
@@ -6042,12 +6055,17 @@ function removeCategory(kind: "duplicate" | "risky") {
                           <button
                             key={s.savedAt}
                             onClick={() => {
-                              clearValidatedMarker(uid);
+                              const savedEmails = s.emails.split(/\\r?\\n/).map((email) => email.trim().toLowerCase()).filter(Boolean);
+                              const currentEmails = recipients.map((recipient) => recipient.email.trim().toLowerCase());
+                              const sameValidatedList = validated && currentEmails.length === savedEmails.length && currentEmails.every((email, index) => email === savedEmails[index]);
                               setRaw(s.emails);
-                              setRecipients([]);
-                              setValidated(false);
-                              setEditing(true);
-                              setGenerated([]);
+                              if (!sameValidatedList) {
+                                clearValidatedMarker(uid);
+                                setRecipients([]);
+                                setValidated(false);
+                                setGenerated([]);
+                              }
+                              setEditing(!sameValidatedList);
                               setPanel("none");
                             }}
                             className="flex w-full items-center gap-2 border-b border-line px-3.5 py-2.5 text-left last:border-b-0"
