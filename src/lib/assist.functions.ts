@@ -918,14 +918,14 @@ do not invent it.
                 }
               }, {
                 name: "mailbox_action",
-                description: "Prepare a GMAIL MAILBOX action for the owner to approve: move already-received email to Trash, restore from Trash, mark read/unread, delete forever, empty Trash, or mark a whole folder read. This is the owner's Gmail Professional Inbox — completely separate from Private Chat (in-app messages) and from email campaigns. NEVER use this tool for Private Chat, and never use send_private_chat_message/read_private_chat for a mailbox request. This NEVER executes immediately: it only prepares a mailbox approval card showing the exact Gmail folder, action and message count. The owner must tap Approve & Execute before anything changes in Gmail. Use only when the owner clearly asks to trash/delete/move/mark/restore/empty/clear email in a Gmail folder (Inbox/Sent/Drafts/Spam/All Mail/Trash). Require a specific folder and either specific Gmail message IDs or an explicit whole-folder request (emptyTrash/markAllRead). Rex cannot list or search the mailbox, so if the exact messages are not known in this conversation, do not invent IDs — tell the owner to select the exact messages in the Professional Inbox first, then ask Rex to prepare the action.",
+                description: "Prepare a GMAIL MAILBOX action for the owner to approve: move already-received email to Trash, restore from Trash, mark read/unread, delete forever, empty Trash, mark a whole folder read, move EVERY message in a folder to Trash (trashAll), or delete EVERY message in Trash forever (deleteAll). This is the owner's Gmail Professional Inbox — completely separate from Private Chat (in-app messages) and from email campaigns. NEVER use this tool for Private Chat, and never use send_private_chat_message/read_private_chat for a mailbox request. This NEVER executes immediately: it only prepares a mailbox approval card showing the exact Gmail folder, action and message count. The owner must tap Approve & Execute before anything changes in Gmail. Use only when the owner clearly asks to trash/delete/move/mark/restore/empty/clear email in a Gmail folder (Inbox/Sent/Drafts/Spam/All Mail/Trash). Require a specific folder and either specific Gmail message IDs or an explicit whole-folder request (emptyTrash/markAllRead/trashAll/deleteAll). Whole-folder moves can hold 11,000+ messages: they run in safe server batches after approval and the card must state the whole-folder scope plainly. Rex cannot list or search the mailbox, so if the exact messages are not known in this conversation, do not invent IDs — tell the owner to select the exact messages in the Professional Inbox first, then ask Rex to prepare the action.",
                 parameters: {
                   type: "OBJECT",
                   properties: {
-                    action: { type: "STRING", enum: ["trash", "restore", "read", "unread", "delete", "emptyTrash", "markAllRead"], description: "trash=move to Trash, restore=move back to Inbox, delete=delete forever (Trash only), emptyTrash=empty the whole Trash, markAllRead=mark the whole folder read." },
+                    action: { type: "STRING", enum: ["trash", "restore", "read", "unread", "delete", "emptyTrash", "markAllRead", "trashAll", "deleteAll"], description: "trash=move selected to Trash, restore=move selected back to Inbox, delete=delete selected forever (Trash only), emptyTrash=empty the whole Trash, markAllRead=mark the whole folder read, trashAll=move EVERY message in the folder to Trash (whole folder, no IDs needed), deleteAll=delete EVERY message in Trash forever (whole folder, no IDs needed)." },
                     folder: { type: "STRING", enum: ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"] },
                     profile_id: { type: "STRING", description: "Connected Gmail profile ID from the mailbox the owner is viewing." },
-                    message_ids: { type: "ARRAY", items: { type: "STRING" }, description: "Stable Gmail message IDs to act on. Omit only for emptyTrash/markAllRead whole-folder actions." },
+                    message_ids: { type: "ARRAY", items: { type: "STRING" }, description: "Stable Gmail message IDs to act on. Omit only for whole-folder actions (emptyTrash/markAllRead/trashAll/deleteAll)." },
                     summary: { type: "STRING", description: "Short plain-language summary for the approval card, e.g. 'Move 12 messages in Inbox to Trash'." }
                   },
                   required: ["action", "folder"]
@@ -1256,10 +1256,10 @@ do not invent it.
           case "mailbox_action": {
             const mbAction = String(args.action ?? "");
             const mbFolder = String(args.folder ?? "");
-            const mbValidActions = ["trash", "restore", "read", "unread", "delete", "emptyTrash", "markAllRead"];
+            const mbValidActions = ["trash", "restore", "read", "unread", "delete", "emptyTrash", "markAllRead", "trashAll", "deleteAll"];
             const mbValidFolders = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"];
             const mbIds = Array.isArray(args.message_ids) ? (args.message_ids as unknown[]).map(String).filter((id) => /^(\d{1,64}|u\d{1,20})$/.test(id)).slice(0, 500) : [];
-            const mbWholeFolder = mbAction === "emptyTrash" || mbAction === "markAllRead";
+            const mbWholeFolder = mbAction === "emptyTrash" || mbAction === "markAllRead" || mbAction === "trashAll" || mbAction === "deleteAll";
             if (mbValidActions.includes(mbAction) && mbValidFolders.includes(mbFolder) && (mbWholeFolder || mbIds.length > 0)) {
               collectedMarkers.push(marker("REX_MAILBOX_APPROVAL", {
                 action: mbAction,

@@ -311,11 +311,14 @@ export function EliteAssist({
       const actionLabels: Record<string, string> = {
         trash: "Move to Trash", restore: "Restore to Inbox", read: "Mark read", unread: "Mark unread",
         delete: "Delete forever", emptyTrash: "Empty Trash", markAllRead: "Mark all read",
+        trashAll: "Move ALL to Trash", deleteAll: "Delete ALL forever",
       };
+      const wholeFolderActions = ["emptyTrash", "markAllRead", "trashAll", "deleteAll"];
+      const isWholeFolder = wholeFolderActions.includes(payload.action);
       const label = actionLabels[payload.action] ?? payload.action;
       const plan = [{
         action: "mailbox_action",
-        label: label + " in " + payload.folder + (payload.action === "emptyTrash" || payload.action === "markAllRead" ? " (whole folder)" : " (" + payload.messageIds.length + " message(s))"),
+        label: label + " in " + payload.folder + (isWholeFolder ? " (whole folder — every message currently in this folder)" : " (" + payload.messageIds.length + " message(s))"),
         scope: {
           mailboxAction: payload.action,
           folder: payload.folder,
@@ -337,18 +340,27 @@ export function EliteAssist({
         messageIds: payload.messageIds,
       } }) as { updated?: number; verified?: boolean };
       const ok = result?.verified === true;
-      await finishRexOperationApproval({ data: { approvalId, ok, result: ok ? label + " completed in " + payload.folder + " (" + (result?.updated ?? payload.messageIds.length) + " message(s))." : label + " was not fully confirmed by Gmail in " + payload.folder + "." } });
+      const resultAny = result as { updated?: number; remaining?: number; folderTotal?: number; complete?: boolean } | undefined;
+      const partial = isWholeFolder && resultAny?.complete === false;
+      const finishText = ok
+        ? label + " completed in " + payload.folder + " (" + (resultAny?.updated ?? payload.messageIds.length) + " message(s))."
+        : partial
+          ? label + " moved " + (resultAny?.updated ?? 0) + " message(s) in " + payload.folder + "; " + (resultAny?.remaining ?? 0) + " remain. Ask Rex to run it again to finish — already-moved messages are skipped safely."
+          : label + " was not fully confirmed by Gmail in " + payload.folder + ".";
+      await finishRexOperationApproval({ data: { approvalId, ok, result: finishText } });
       finished = true;
       const doneTag = "[[REX_MAILBOX_APPROVAL:" + encodeURIComponent(JSON.stringify(payload)) + "]]";
       setMsgs(current => current.map(message => message.role === "assistant" && message.content.includes(doneTag)
         ? { ...message, content: message.content.replace(doneTag, "[[REX_MAILBOX_DONE]]") }
         : message));
       const reply = ok
-        ? "Done — " + label.toLowerCase() + " completed in " + payload.folder + " (" + (result?.updated ?? payload.messageIds.length) + " message(s) updated). Open the mailbox to see it live."
-        : label + " ran but Gmail did not fully confirm it in " + payload.folder + ". Please check the folder before repeating it.";
+        ? "Done — " + label.toLowerCase() + " completed in " + payload.folder + " (" + (resultAny?.updated ?? payload.messageIds.length) + " message(s) updated). Open the mailbox to see it live."
+        : partial
+          ? "Progress saved — " + label.toLowerCase() + " moved " + (resultAny?.updated ?? 0) + " message(s) in " + payload.folder + ", and " + (resultAny?.remaining ?? 0) + " message(s) remain. Gmail paused the rest safely. Tell Rex \"continue\" (or ask for the same whole-folder action again) to finish the remainder — messages already moved are skipped, nothing is duplicated."
+          : label + " ran but Gmail did not fully confirm it in " + payload.folder + ". Please check the folder before repeating it.";
       setMsgs(current => [...current, { role: "assistant", content: reply }]);
       await persistMessage("assistant", reply);
-      if (ok) toast.success(label + " completed in " + payload.folder + "."); else toast.error(label + " was not fully confirmed.");
+      if (ok) toast.success(label + " completed in " + payload.folder + "."); else if (partial) toast.info("Partial progress saved — ask Rex to continue."); else toast.error(label + " was not fully confirmed.");
     } catch (error) {
       if (approvalId && !finished) {
         try { await finishRexOperationApproval({ data: { approvalId, ok: false, result: "Approved mailbox action failed before Gmail confirmed it. No change was confirmed." } }); } catch {}
@@ -2396,7 +2408,7 @@ function AssistantReply({
   try {
     if (mailboxApproval?.[1]) {
       const value = JSON.parse(decodeURIComponent(mailboxApproval[1])) as { action?: unknown; folder?: unknown; profileId?: unknown; messageIds?: unknown; summary?: unknown };
-      const validActions = ["trash", "restore", "read", "unread", "delete", "emptyTrash", "markAllRead"];
+      const validActions = ["trash", "restore", "read", "unread", "delete", "emptyTrash", "markAllRead", "trashAll", "deleteAll"];
       const validFolders = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"];
       if (typeof value.action === "string" && validActions.includes(value.action) && typeof value.folder === "string" && validFolders.includes(value.folder)) {
         mailboxPayload = {
@@ -2845,9 +2857,16 @@ function AssistantReply({
                 ? "Empty the whole Trash folder"
                 : mailboxPayload.action === "markAllRead"
                   ? "Mark every message in " + mailboxPayload.folder + " as read"
+                  : mailboxPayload.action === "trashAll"
+                    ? "Move EVERY message currently in " + mailboxPayload.folder + " to Trash (whole folder)"
+                    : mailboxPayload.action === "deleteAll"
+                      ? "Permanently delete EVERY message currently in Trash (whole folder)"
                   : mailboxPayload.action + " " + mailboxPayload.messageIds.length + " message(s) in " + mailboxPayload.folder)}
             {" "}Nothing changes in Gmail until you tap Approve.
           </p>
+          {(mailboxPayload.action === "trashAll" || mailboxPayload.action === "deleteAll") && (
+            <p className="mt-1 text-[11px] text-ink-soft">This runs in safe batches and repeats until the folder is empty. If Gmail pauses it, Rex will tell you how many remain — asking again continues safely.</p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"

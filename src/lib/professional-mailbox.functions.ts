@@ -116,13 +116,13 @@ export const replyProfessionalMessage = createServerFn({ method: "POST" })
 
 export const updateProfessionalMessages = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { profileId: string; folder: string; messageIds?: string[]; action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead" }) => {
+  .inputValidator((input: { profileId: string; folder: string; messageIds?: string[]; action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead" | "trashAll" | "deleteAll" }) => {
     const profileId = String(input?.profileId ?? "").trim();
     const folder = String(input?.folder ?? "Inbox");
     const action = input?.action;
     const messageIds = Array.isArray(input?.messageIds) ? input.messageIds.slice(0, 100).map(String) : [];
-    if (!profileId || !FOLDERS.includes(folder as Folder) || !["read", "unread", "trash", "restore", "delete", "emptyTrash", "markAllRead"].includes(action)) throw new Error("Choose a valid mailbox action.");
-    if (action !== "emptyTrash" && action !== "markAllRead" && (!messageIds.length || messageIds.some((id) => !/^(\d{1,64}|u\d{1,20})$/.test(id)))) throw new Error("Select at least one valid message.");
+    if (!profileId || !FOLDERS.includes(folder as Folder) || !["read", "unread", "trash", "restore", "delete", "emptyTrash", "markAllRead", "trashAll", "deleteAll"].includes(action)) throw new Error("Choose a valid mailbox action.");
+    if (action !== "emptyTrash" && action !== "markAllRead" && action !== "trashAll" && action !== "deleteAll" && (!messageIds.length || messageIds.some((id) => !/^(\d{1,64}|u\d{1,20})$/.test(id)))) throw new Error("Select at least one valid message.");
     return { profileId, folder: folder as Folder, messageIds, action };
   })
   .handler(async ({ data, context }) => {
@@ -150,13 +150,13 @@ export const executeApprovedRexMailboxAction = createServerFn({ method: "POST" }
     // profileId may be empty when Rex did not name a mailbox; the handler
     // resolves it to the owner's only connected mailbox (or refuses when
     // several are connected). An explicit profileId must be a real UUID.
-    if (!/^[0-9a-f-]{36}$/i.test(approvalId) || (profileId !== "" && !/^[0-9a-f-]{36}$/i.test(profileId)) || !FOLDERS.includes(folder as Folder) || !["read", "unread", "trash", "restore", "delete", "emptyTrash", "markAllRead"].includes(action)) {
+    if (!/^[0-9a-f-]{36}$/i.test(approvalId) || (profileId !== "" && !/^[0-9a-f-]{36}$/i.test(profileId)) || !FOLDERS.includes(folder as Folder) || !["read", "unread", "trash", "restore", "delete", "emptyTrash", "markAllRead", "trashAll", "deleteAll"].includes(action)) {
       throw new Error("Choose a valid mailbox action.");
     }
-    if (action !== "emptyTrash" && action !== "markAllRead" && (!messageIds.length || messageIds.some((id) => !/^(\d{1,64}|u\d{1,20})$/.test(id)))) {
+    if (action !== "emptyTrash" && action !== "markAllRead" && action !== "trashAll" && action !== "deleteAll" && (!messageIds.length || messageIds.some((id) => !/^(\d{1,64}|u\d{1,20})$/.test(id)))) {
       throw new Error("Select at least one valid message.");
     }
-    return { approvalId, profileId, folder: folder as Folder, action: action as "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead", messageIds };
+    return { approvalId, profileId, folder: folder as Folder, action: action as "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead" | "trashAll" | "deleteAll", messageIds };
   })
   .handler(async ({ data, context }) => {
     const { consumeRexOperationApproval } = await import("@/lib/rex.operator.functions");
@@ -171,17 +171,50 @@ export const executeApprovedRexMailboxAction = createServerFn({ method: "POST" }
     const effectiveProfileId = await resolveMailboxProfileId(context.userId, String(scope.profileId ?? data.profileId ?? ""));
     const approvedIds = String(scope.messageIds ?? "").split(",").map((v: string) => v.trim()).filter(Boolean).sort();
     const requestedIds = [...data.messageIds].sort();
+    const wholeFolder = data.action === "emptyTrash" || data.action === "markAllRead" || data.action === "trashAll" || data.action === "deleteAll";
     const matches =
       String(scope.mailboxAction ?? "") === data.action &&
       String(scope.folder ?? "") === data.folder &&
       (String(scope.profileId ?? "") === "" || String(scope.profileId ?? "") === effectiveProfileId) &&
       (data.profileId === "" || data.profileId === effectiveProfileId) &&
-      (data.action === "emptyTrash" || data.action === "markAllRead" || approvedIds.join(",") === requestedIds.join(","));
+      (wholeFolder || approvedIds.join(",") === requestedIds.join(","));
     if (!matches) throw new Error("The approved mailbox action did not match the preview. Nothing was changed in Gmail.");
     const { profile, appPassword } = await mailboxContext(context.userId, effectiveProfileId);
     const { updateProfessionalMailboxMessages } = await import("@/worker/inboxCleanupMail");
+    // Whole-folder moves (trashAll/deleteAll/emptyTrash) can hold 11,000+
+    // messages — far more than one 90s IMAP run can finish. Loop fresh
+    // passes (each pass re-searches the folder server-side) until the
+    // folder reports empty, progress stalls, or 40 passes (~200k msgs max)
+    // are done. Every pass is inside this one approved receipt, so the
+    // owner still approves once for the whole operation.
+    if (data.action === "trashAll" || data.action === "deleteAll" || data.action === "emptyTrash") {
+      let updated = 0;
+      let remaining = -1;
+      let folderTotal = 0;
+      let passes = 0;
+      let lastRemaining = Number.POSITIVE_INFINITY;
+      while (passes < 40) {
+        const pass = await updateProfessionalMailboxMessages(profile.account_email, appPassword, data.folder, [], data.action);
+        passes += 1;
+        updated += pass.updated ?? 0;
+        remaining = pass.remaining ?? 0;
+        folderTotal = pass.folderTotal ?? (updated + remaining);
+        if (remaining === 0) break;
+        if ((pass.updated ?? 0) === 0 || remaining >= lastRemaining) break; // stalled — report honestly, never loop forever
+        lastRemaining = remaining;
+      }
+      return {
+        updated,
+        remaining: remaining < 0 ? 0 : remaining,
+        folderTotal,
+        verified: remaining === 0,
+        complete: remaining === 0,
+        action: data.action,
+        folder: data.folder,
+      };
+    }
     const results: any[] = [];
-    const chunks = data.action === "emptyTrash" || data.action === "markAllRead"
+    const chunks = data.action === "markAllRead"
       ? [data.messageIds]
       : Array.from({ length: Math.ceil(data.messageIds.length / 100) }, (_, i) => data.messageIds.slice(i * 100, (i + 1) * 100));
     for (const chunk of chunks) {

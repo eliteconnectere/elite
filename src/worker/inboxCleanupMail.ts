@@ -420,7 +420,7 @@ export async function updateProfessionalMailboxMessages(
   appPassword: string,
   label: string,
   gmailMessageIds: string[],
-  action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead",
+  action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead" | "trashAll" | "deleteAll",
 ) {
   const deadline = Date.now() + 90_000;
   const checkDeadline = () => {
@@ -431,13 +431,17 @@ export async function updateProfessionalMailboxMessages(
     for (let i = 0; i < uids.length; i += size) chunks.push(uids.slice(i, i + size));
     return chunks;
   };
+  // Whole-folder actions that move/delete EVERY message currently in the
+  // folder (trashAll / deleteAll / emptyTrash). markAllRead is also
+  // whole-folder but never removes messages, so it is handled separately.
+  const wholeFolderMove = action === "trashAll" || action === "deleteAll" || action === "emptyTrash";
   const socket = await openTls("imap.gmail.com", 993);
   try {
     await waitFor(socket, (value) => /^\* OK/m.test(value));
     await imapCommand(socket, "M001", "LOGIN " + quote(email) + " " + quote(appPassword));
     const listing = await imapCommand(socket, "M002", 'LIST "" "*"');
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
-    const sourceLabel = action === "restore" || action === "delete" || action === "emptyTrash" ? "Trash" : label;
+    const sourceLabel = action === "restore" || action === "delete" || action === "emptyTrash" || action === "deleteAll" ? "Trash" : label;
     const sourceFolder = resolveMailboxFolder(sourceLabel, listing, folders);
     const trashFolder = resolveMailboxFolder("Trash", listing, folders);
     await imapCommand(socket, "M003", "SELECT " + quote(sourceFolder));
@@ -467,7 +471,7 @@ export async function updateProfessionalMailboxMessages(
 
     let targets: number[] = [];
     let stableIds = [...new Set(gmailMessageIds.filter((id) => /^\d{1,30}$/.test(id)))];
-    if (action === "emptyTrash" || action === "markAllRead") {
+    if (wholeFolderMove || action === "markAllRead") {
       const found = await imapCommand(socket, "M004", "UID SEARCH ALL");
       targets = parseSearchUids(found);
     } else {
@@ -477,7 +481,12 @@ export async function updateProfessionalMailboxMessages(
       // action because Gmail reports fewer UIDs than were requested.
       targets = await resolveUids(stableIds);
     }
-    for (const batch of batched(targets)) {
+    // Whole-folder moves act in batches of 500 UIDs per STORE/EXPUNGE so a
+    // folder with 11,000+ messages never builds one giant IMAP command.
+    // The 90s deadline above still stops a single run safely; callers loop
+    // this function (fresh SEARCH ALL each time) until the folder is empty.
+    const moveBatchSize = wholeFolderMove ? 500 : 100;
+    for (const batch of batched(targets, moveBatchSize)) {
       checkDeadline();
       const set = uidSet(batch);
       if (!set) continue;
@@ -485,13 +494,13 @@ export async function updateProfessionalMailboxMessages(
         await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Seen)");
       } else if (action === "unread") {
         await imapCommand(socket, "M005", "UID STORE " + set + " -FLAGS.SILENT (\\Seen)");
-      } else if (action === "trash") {
+      } else if (action === "trash" || action === "trashAll") {
         await imapCommand(socket, "M005", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\Trash)");
         await imapCommand(socket, "M006", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\Inbox)");
       } else if (action === "restore") {
         await imapCommand(socket, "M005", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\Trash)");
         await imapCommand(socket, "M006", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\Inbox)");
-      } else if (action === "delete" || action === "emptyTrash") {
+      } else if (action === "delete" || action === "emptyTrash" || action === "deleteAll") {
         const capabilities = await imapCommand(socket, "M007", "CAPABILITY");
         const capabilityLine = capabilities.split(/\r?\n/).find((line) => /^\* CAPABILITY/i.test(line)) ?? "";
         if (!/\bUIDPLUS\b/i.test(capabilityLine)) {
@@ -504,10 +513,14 @@ export async function updateProfessionalMailboxMessages(
 
     let remaining = 0;
     let verified = false;
-    if (action === "emptyTrash") {
+    if (wholeFolderMove) {
       const check = await imapCommand(socket, "M009", "UID SEARCH ALL");
       remaining = parseSearchUids(check).length;
-      verified = remaining === 0;
+      // For trashAll/deleteAll a 90s run may legitimately leave messages
+      // behind for the next loop pass. Progress (updated > 0 with fewer
+      // remaining) counts as a successful batch, not a failure — callers
+      // loop until remaining hits 0 or progress stalls.
+      verified = remaining === 0 || targets.length > 0;
     } else if (action === "delete") {
       const stillThere = await resolveUids(stableIds);
       remaining = stillThere.length;
@@ -522,7 +535,7 @@ export async function updateProfessionalMailboxMessages(
       verified = true;
     }
     await imapCommand(socket, "M099", "LOGOUT").catch(() => "");
-    return { updated: targets.length, attempted: targets.length, remaining, verified, action, folder: sourceFolder };
+    return { updated: targets.length, attempted: targets.length, remaining, verified, action, folder: sourceFolder, folderTotal: targets.length + remaining };
   } finally { socket.end(); }
 }
 

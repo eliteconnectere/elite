@@ -260,9 +260,11 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
   function changeProfile(id: string) { setProfileId(id); setSelected(null); setSelectedIds([]); setError(""); setNotice(""); }
   function changeFolder(name: Folder) { setFolder(name); setSelected(null); setSelectedIds([]); setError(""); setNotice(""); }
 
-  async function runMailboxAction(action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead") {
-    if (!profileId || actionBusy || (action !== "emptyTrash" && action !== "markAllRead" && selectedIds.length === 0)) return;
-    if ((action === "delete" || action === "emptyTrash") && !window.confirm(action === "emptyTrash" ? "Permanently delete everything currently in Trash? This cannot be undone." : "Permanently delete the selected messages? This cannot be undone.")) return;
+  async function runMailboxAction(action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead" | "trashAll" | "deleteAll") {
+    const wholeFolder = action === "emptyTrash" || action === "markAllRead" || action === "trashAll" || action === "deleteAll";
+    if (!profileId || actionBusy || (!wholeFolder && selectedIds.length === 0)) return;
+    if ((action === "delete" || action === "emptyTrash" || action === "deleteAll") && !window.confirm(action === "emptyTrash" || action === "deleteAll" ? "Permanently delete everything currently in Trash? This cannot be undone." : "Permanently delete the selected messages? This cannot be undone.")) return;
+    if (action === "trashAll" && !window.confirm("Move EVERY message currently in " + folder + " (" + mailboxStats.total + " emails) to Trash? This runs in batches until the folder is empty. You can restore them from Trash later.")) return;
     setActionBusy(true); setError(""); setNotice("");
     // Safety timeout: if Gmail/the network ever stalls, stop waiting after
     // 120s with a clear message instead of hanging forever with every
@@ -275,10 +277,10 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
     // the screen right away — moved/deleted rows disappear, read/unread
     // flips, the selection clears, and the counts adjust — instead of
     // waiting for a slow reload that left moved mail sitting selected.
-    const leavesFolder = action === "trash" || action === "delete" || action === "restore" || action === "emptyTrash";
+    const leavesFolder = action === "trash" || action === "delete" || action === "restore" || action === "emptyTrash" || action === "trashAll" || action === "deleteAll";
     const applyInstantly = (messageIds: string[]) => {
       const idSet = new Set(messageIds);
-      if (action === "emptyTrash") {
+      if (action === "emptyTrash" || action === "deleteAll" || action === "trashAll") {
         setMessages([]); messagesRef.current = [];
         setMailboxStats((s) => ({ ...s, total: 0, unread: 0, loaded: 0 }));
       } else if (leavesFolder) {
@@ -306,14 +308,33 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
       setSelected((current) => (current && idSet.has(current.id) && leavesFolder ? null : current));
     };
     try {
-      const chunks = action === "emptyTrash" || action === "markAllRead"
+      // Whole-folder moves loop server-side batches until the folder is
+      // empty (or Gmail stalls). One server call handles the loop for
+      // trashAll/deleteAll/emptyTrash; selected actions chunk by 100 here.
+      if (action === "trashAll" || action === "deleteAll" || action === "emptyTrash") {
+        setNotice("Moving the whole folder in batches — this can take a few minutes for thousands of messages. Keep this screen open…");
+        const result = await updateProfessionalMessages({ data: { profileId, folder, messageIds: [], action } }) as { updated?: number; remaining?: number; verified?: boolean };
+        if (result.verified) {
+          applyInstantly([]);
+          setNotice(action === "trashAll"
+            ? "Done — " + (result.updated ?? 0) + " message(s) moved to Trash. The folder is now empty."
+            : "Gmail confirmed Trash is empty. " + (result.updated ?? 0) + " message(s) permanently deleted.");
+        } else {
+          setNotice("Progress saved — " + (result.updated ?? 0) + " message(s) done, " + (result.remaining ?? 0) + " remain in " + folder + ". Tap the same button again to continue safely.");
+        }
+        setSelectedIds([]);
+        setSelected(null);
+        setRefreshKey((value) => value + 1);
+        return;
+      }
+      const chunks = action === "markAllRead"
         ? [selectedIds]
         : Array.from({ length: Math.ceil(selectedIds.length / 100) }, (_, index) => selectedIds.slice(index * 100, (index + 1) * 100));
       const results = [];
       for (let index = 0; index < chunks.length; index += 1) {
         const messageIds = chunks[index]!;
         const doneCount = index * 100;
-        setNotice(action === "emptyTrash" || action === "markAllRead"
+        setNotice(action === "markAllRead"
           ? "Working on the whole folder in Gmail…"
           : `Moving ${Math.min(doneCount + messageIds.length, selectedIds.length)} of ${selectedIds.length} message(s)…`);
         const chunkResult = await updateProfessionalMessages({ data: { profileId, folder, messageIds, action } });
@@ -321,21 +342,17 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
         // Gmail has confirmed this batch — reflect it on screen instantly.
         // For whole-folder actions the server reports how many it updated;
         // the forced recount below then makes the numbers exact.
-        if (action !== "emptyTrash" && action !== "markAllRead") applyInstantly(messageIds);
+        if (action !== "markAllRead") applyInstantly(messageIds);
       }
       const result = {
         updated: results.reduce((sum, item) => sum + item.updated, 0),
-        remaining: results.reduce((sum, item) => sum + item.remaining, 0),
+        remaining: results.reduce((sum, item) => sum + ((item as { remaining?: number }).remaining ?? 0), 0),
         verified: results.every((item) => item.verified),
       };
-      if ((action === "emptyTrash" || action === "delete" || action === "trash" || action === "restore") && !result.verified) {
-        setNotice(action === "emptyTrash"
-          ? `Gmail still reports ${result.remaining} message(s) in Trash. The operation was not confirmed as complete.`
-          : `Gmail did not confirm that every selected message was moved or deleted. Please refresh and check the mailbox.`);
+      if ((action === "delete" || action === "trash" || action === "restore") && !result.verified) {
+        setNotice(`Gmail did not confirm that every selected message was moved or deleted. Please refresh and check the mailbox.`);
       } else {
-        setNotice(action === "emptyTrash"
-          ? `Gmail confirmed Trash is empty. ${result.updated} message(s) permanently deleted.`
-          : action === "markAllRead"
+        setNotice(action === "markAllRead"
             ? `Marked ${result.updated} message(s) as read.`
             : `Gmail confirmed the mailbox update for ${result.updated} message(s).`);
       }
@@ -402,7 +419,10 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
                     <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("restore")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Restore</button>
                     <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("delete")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold text-red-600 disabled:opacity-40">Delete forever</button>
                     <button type="button" disabled={actionBusy} onClick={() => void runMailboxAction("emptyTrash")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold text-red-600 disabled:opacity-40">Empty Trash</button>
-                  </> : <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("trash")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Move to Trash</button>}
+                  </> : <>
+                    <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("trash")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Move to Trash</button>
+                    <button type="button" disabled={actionBusy || mailboxStats.total === 0} onClick={() => void runMailboxAction("trashAll")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Move ALL to Trash ({mailboxStats.total})</button>
+                  </>}
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-2 border-b border-line bg-white p-3">
