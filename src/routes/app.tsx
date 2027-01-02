@@ -7967,7 +7967,7 @@ function removeCategory(kind: "duplicate" | "risky") {
         />
       )}
   {inboxOpen && (
-    <ProfessionalStudio profiles={profiles} onBack={() => setInboxOpen(false)} onMailboxContextChange={setMailboxRexContext} />
+    <ProfessionalStudio profiles={profiles} onBack={() => setInboxOpen(false)} onMailboxContextChange={setMailboxRexContext} onNotify={(message, kind) => log(message, kind)} />
   )}
 
   {featureStudio && (
