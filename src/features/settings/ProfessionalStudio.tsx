@@ -441,17 +441,17 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <aside className="shrink-0 border-b border-line bg-white p-3 lg:w-64 lg:border-b-0 lg:border-r lg:p-4">
+        <aside className="shrink-0 border-b border-line bg-white px-3 py-2 lg:w-64 lg:border-b-0 lg:border-r lg:p-4">
           <label className="mb-2 block text-[10px] font-bold uppercase tracking-wider text-ink-soft">Connected Gmail account</label>
           <select value={profileId} onChange={(event) => changeProfile(event.target.value)} className="h-11 w-full rounded-xl border border-line bg-background px-3 text-[12px] font-semibold text-ink outline-none focus:border-brand">
             {profiles.length > 0 && <option value="__all__">All Inboxes · all connected Gmail accounts</option>}
             {profiles.length === 0 && <option value="">No connected accounts</option>}
             {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.email}</option>)}
           </select>
-          <div className="mt-4 grid grid-cols-3 gap-2 lg:grid-cols-1">
-            {folders.map(({ name, icon: Icon }) => <button key={name} type="button" onClick={() => changeFolder(name)} className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-[12px] font-semibold transition-colors lg:justify-start ${folder === name ? "bg-brand-soft text-brand" : "text-ink-soft hover:bg-soft"}`}><Icon className="size-4" /><span>{name}</span></button>)}
+          <div className="mt-2 -mx-1 flex gap-2 overflow-x-auto overscroll-x-contain pb-1 lg:mx-0 lg:mt-4 lg:grid lg:grid-cols-1 lg:overflow-visible">
+            {folders.map(({ name, icon: Icon }) => <button key={name} type="button" onClick={() => changeFolder(name)} className={`flex min-h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-[11px] font-semibold transition-colors lg:min-h-10 lg:justify-start lg:text-[12px] ${folder === name ? "bg-brand-soft text-brand" : "text-ink-soft hover:bg-soft"}`}><Icon className="size-4" /><span>{name}</span></button>)}
           </div>
-          <p className="mt-4 rounded-xl bg-soft p-3 text-[10px] leading-relaxed text-ink-soft">Live mailbox view for your connected Gmail accounts. Messages and activity are loaded from Gmail, not generated campaign estimates.</p>
+          <p className="mt-4 hidden rounded-xl bg-soft p-3 text-[10px] leading-relaxed text-ink-soft lg:block">Live mailbox view for your connected Gmail accounts. Messages and activity are loaded from Gmail, not generated campaign estimates.</p>
         </aside>
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -481,7 +481,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
 
           <div className="flex min-h-0 flex-1">
             <div ref={listScrollRef} onScroll={(event) => { const node = event.currentTarget; if (hasMore && !loading && !loadingMore && node.scrollHeight - node.scrollTop - node.clientHeight < 220) void loadMessages(nextOffset, true); }} style={{ WebkitOverflowScrolling: "touch" }} className={`min-h-0 overflow-y-auto overscroll-contain touch-pan-y border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
-              <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-white p-3 shadow-sm">
+              <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-white px-2 py-2 shadow-sm sm:p-3">
                 <label className="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" disabled={isAllInboxes} checked={!isAllInboxes && messages.length > 0 && messages.every((message) => selectedIds.includes(message.id))} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, ...messages.map((message) => message.id)])] : current.filter((id) => !messages.some((message) => message.id === id)))} /> Select all on screen ({messages.length})</label>
                 <span className="text-[10px] text-ink-soft">{isAllInboxes ? "Combined live view" : `${selectedIds.length} selected`} · {Math.min(mailboxStats.loaded, mailboxStats.total)} of {mailboxStats.total}{mailboxStats.searchActive ? " found" : " emails"}</span><button type="button" disabled={isAllInboxes || actionBusy || loading} onClick={() => void runMailboxAction("markAllRead")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark all read</button>
                 <button type="button" disabled={isAllInboxes || actionBusy || !messages.some((message) => message.isBounce)} onClick={selectDetectedBounces} className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5 text-[10px] font-semibold text-amber-900 disabled:opacity-40">Select detected bounce-backs ({messages.filter((message) => message.isBounce).length})</button>
@@ -498,7 +498,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
                   </>}
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-2 border-b border-line bg-white p-3">
+              <div className="hidden grid-cols-3 gap-2 border-b border-line bg-white p-3 sm:grid">
                 <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{mailboxStats.total}</p><p className="text-[9px] text-ink-soft">{mailboxStats.searchActive ? "Found" : "Emails"}</p></div>
                 <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{mailboxStats.unread}</p><p className="text-[9px] text-ink-soft">Unread</p></div>
                 <div className="rounded-lg bg-soft px-2 py-2"><p className="text-[15px] font-bold">{Math.min(mailboxStats.loaded, mailboxStats.total)}</p><p className="text-[9px] text-ink-soft">On screen</p></div>
