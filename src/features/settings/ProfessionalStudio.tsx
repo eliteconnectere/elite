@@ -16,7 +16,7 @@ const folders: { name: Folder; icon: typeof Inbox }[] = [
 
 type MailboxCache = { savedAt: number; messages: MailRow[]; total: number; unread: number; loaded: number; searchActive: boolean; hasMore: boolean; nextOffset: number };
 function mailboxCacheKey(profileId: string, folder: Folder, query: string) {
-  return "elite:mailbox:v2:" + profileId + ":" + folder + ":" + query.trim().toLowerCase();
+  return "elite:mailbox:v3:" + profileId + ":" + folder + ":" + query.trim().toLowerCase();
 }
 // How long a remembered folder stays "fresh" before a background refresh.
 // Within this window switching folders is instant with no network call at
