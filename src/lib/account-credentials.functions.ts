@@ -54,7 +54,14 @@ export const setAccountCredentialRevealPin = createServerFn({ method: "POST" })
     if (existing?.pin_hash) {
       if (existing.locked_until && new Date(existing.locked_until).getTime() > Date.now()) throw new Error("PIN changes are locked until the security cooldown ends.");
       const { verifyCredentialRevealPin } = await import("@/server/credentialRevealSecurity");
-      if (!data.currentPin || !verifyCredentialRevealPin(data.currentPin, String(existing.pin_hash))) throw new Error("Your current reveal PIN is incorrect. Use Forgot reveal PIN to verify your email.");
+      if (data.currentPin) {
+        if (!verifyCredentialRevealPin(data.currentPin, String(existing.pin_hash))) throw new Error("Your current reveal PIN is incorrect. Use Forgot reveal PIN to verify your email.");
+      } else {
+        const { data: authUser, error: authError } = await db.auth.admin.getUserById(context.userId);
+        if (authError) throw authError;
+        const verifiedAt = authUser?.user?.last_sign_in_at ? new Date(authUser.user.last_sign_in_at).getTime() : 0;
+        if (!verifiedAt || Date.now() - verifiedAt > 10 * 60_000) throw new Error("Verify your account email again before resetting the reveal PIN.");
+      }
     }
     const { error } = await db.from("account_credential_reveal_security").upsert({
       user_id: context.userId, pin_hash: hashCredentialRevealPin(data.pin), failed_attempts: 0, locked_until: null, updated_at: new Date().toISOString(),
