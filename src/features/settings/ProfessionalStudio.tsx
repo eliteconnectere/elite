@@ -240,6 +240,40 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       setActionBusy(false);
       setError("This is taking too long. Gmail may still finish in the background — tap the refresh button to check the folder.");
     }, 120_000);
+    // Instant-live updates: as soon as Gmail confirms each batch, update
+    // the screen right away — moved/deleted rows disappear, read/unread
+    // flips, the selection clears, and the counts adjust — instead of
+    // waiting for a slow reload that left moved mail sitting selected.
+    const leavesFolder = action === "trash" || action === "delete" || action === "restore" || action === "emptyTrash";
+    const applyInstantly = (messageIds: string[]) => {
+      const idSet = new Set(messageIds);
+      if (action === "emptyTrash") {
+        setMessages([]); messagesRef.current = [];
+        setMailboxStats((s) => ({ ...s, total: 0, unread: 0, loaded: 0 }));
+      } else if (leavesFolder) {
+        const next = messagesRef.current.filter((m) => !idSet.has(m.id));
+        const removedUnread = messagesRef.current.filter((m) => idSet.has(m.id) && m.unread).length;
+        setMessages(next); messagesRef.current = next;
+        setMailboxStats((s) => ({
+          ...s,
+          total: Math.max(0, s.total - messageIds.length),
+          unread: Math.max(0, s.unread - removedUnread),
+          loaded: Math.max(0, s.loaded - messageIds.length),
+        }));
+      } else if (action === "read" || action === "markAllRead") {
+        const next = messagesRef.current.map((m) => idSet.has(m.id) ? { ...m, unread: false } : m);
+        const wasUnread = messagesRef.current.filter((m) => idSet.has(m.id) && m.unread).length;
+        setMessages(next); messagesRef.current = next;
+        setMailboxStats((s) => ({ ...s, unread: Math.max(0, s.unread - wasUnread) }));
+      } else if (action === "unread") {
+        const next = messagesRef.current.map((m) => idSet.has(m.id) ? { ...m, unread: true } : m);
+        const wasRead = messagesRef.current.filter((m) => idSet.has(m.id) && !m.unread).length;
+        setMessages(next); messagesRef.current = next;
+        setMailboxStats((s) => ({ ...s, unread: s.unread + wasRead }));
+      }
+      setSelectedIds((current) => current.filter((id) => !idSet.has(id)));
+      setSelected((current) => (current && idSet.has(current.id) && leavesFolder ? null : current));
+    };
     try {
       const chunks = action === "emptyTrash" || action === "markAllRead"
         ? [selectedIds]
@@ -251,7 +285,12 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
         setNotice(action === "emptyTrash" || action === "markAllRead"
           ? "Working on the whole folder in Gmail…"
           : `Moving ${Math.min(doneCount + messageIds.length, selectedIds.length)} of ${selectedIds.length} message(s)…`);
-        results.push(await updateProfessionalMessages({ data: { profileId, folder, messageIds, action } }));
+        const chunkResult = await updateProfessionalMessages({ data: { profileId, folder, messageIds, action } });
+        results.push(chunkResult);
+        // Gmail has confirmed this batch — reflect it on screen instantly.
+        // For whole-folder actions the server reports how many it updated;
+        // the forced recount below then makes the numbers exact.
+        if (action !== "emptyTrash" && action !== "markAllRead") applyInstantly(messageIds);
       }
       const result = {
         updated: results.reduce((sum, item) => sum + item.updated, 0),
@@ -269,11 +308,15 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
             ? `Marked ${result.updated} message(s) as read.`
             : `Gmail confirmed the mailbox update for ${result.updated} message(s).`);
       }
-      const actionNeedsVerification = action === "emptyTrash" || action === "delete" || action === "trash" || action === "restore";
-      if (!actionNeedsVerification || result.verified) {
-        setSelectedIds([]);
-        setSelected(null);
-      }
+      // The selection is always cleared after an action — moved mail must
+      // never stay selected (re-moving it caused "could not find every
+      // selected message" errors).
+      setSelectedIds([]);
+      if (leavesFolder) setSelected(null);
+      // Force a fresh Gmail recount so totals/unread are exact again.
+      // The instant updates above keep the screen correct in the meantime;
+      // the remembered folder is refreshed in the background, not reloaded
+      // from the beginning.
       setRefreshKey((value) => value + 1);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Mailbox action failed."); }
     finally { window.clearTimeout(timeoutId); setActionBusy(false); }

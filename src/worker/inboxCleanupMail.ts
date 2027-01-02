@@ -471,10 +471,11 @@ export async function updateProfessionalMailboxMessages(
       const found = await imapCommand(socket, "M004", "UID SEARCH ALL");
       targets = parseSearchUids(found);
     } else {
+      // Idempotent: messages already moved out of this folder (e.g. moved in
+      // an earlier batch/action and still selected on screen) are simply
+      // skipped — the ones still here are moved. Never fail the whole
+      // action because Gmail reports fewer UIDs than were requested.
       targets = await resolveUids(stableIds);
-      if (targets.length !== stableIds.length) {
-        throw new Error("Gmail could not find every selected message in this folder. Refresh the folder and select the messages again. No messages were changed.");
-      }
     }
     for (const batch of batched(targets)) {
       checkDeadline();
