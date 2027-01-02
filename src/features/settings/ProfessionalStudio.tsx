@@ -15,7 +15,7 @@ const folders: { name: Folder; icon: typeof Inbox }[] = [
 
 type MailboxCache = { savedAt: number; messages: MailRow[]; total: number; unread: number; loaded: number; searchActive: boolean; hasMore: boolean; nextOffset: number };
 function mailboxCacheKey(profileId: string, folder: Folder, query: string) {
-  return "elite:mailbox:v1:" + profileId + ":" + folder + ":" + query.trim().toLowerCase();
+  return "elite:mailbox:v2:" + profileId + ":" + folder + ":" + query.trim().toLowerCase();
 }
 function readMailboxCache(key: string): MailboxCache | null {
   try {
@@ -80,15 +80,17 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       const result = await listProfessionalMessages({ data: { profileId, folder, query, offset } });
       // Ignore late responses from a folder/account/search that is no longer active.
       if (requestSequence !== requestSequenceRef.current) return;
-      const base = append ? messages : (cached?.messages ?? []);
+      const base = append ? messages : [];
+      // A fresh first-page response is authoritative: do not re-append cached
+      // rows that Gmail has since moved, deleted, or removed from this folder.
+      // Cached rows remain visible while this background refresh is in flight.
       const merged = append
         ? [...base, ...result.messages.filter((item) => !base.some((existing) => existing.id === item.id))]
-        : [...result.messages, ...base.filter((item) => !result.messages.some((fresh) => fresh.id === item.id))];
+        : result.messages;
       setMessages(merged);
-      // Refresh the newest page without throwing away older pages already cached on this phone.
-      const loaded = Math.max(merged.length, offset + result.loaded);
-      const more = result.hasMore || merged.length < result.total;
-      const next = Math.max(result.nextOffset, merged.length);
+      const loaded = append ? Math.max(merged.length, offset + result.loaded) : result.loaded;
+      const more = result.hasMore;
+      const next = result.nextOffset;
       const stats = { total: result.total, unread: result.unread, loaded, searchActive: result.searchActive };
       setMailboxStats(stats);
       setHasMore(more);
