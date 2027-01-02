@@ -413,6 +413,15 @@ export async function updateProfessionalMailboxMessages(
   gmailMessageIds: string[],
   action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead",
 ) {
+  const deadline = Date.now() + 90_000;
+  const checkDeadline = () => {
+    if (Date.now() > deadline) throw new Error("Gmail is taking too long. The action was stopped safely — refresh the folder and try again with fewer messages selected.");
+  };
+  const batched = (uids: number[], size = 100): number[][] => {
+    const chunks: number[][] = [];
+    for (let i = 0; i < uids.length; i += size) chunks.push(uids.slice(i, i + size));
+    return chunks;
+  };
   const socket = await openTls("imap.gmail.com", 993);
   try {
     await waitFor(socket, (value) => /^\* OK/m.test(value));
@@ -424,24 +433,36 @@ export async function updateProfessionalMailboxMessages(
     const trashFolder = resolveMailboxFolder("Trash", listing, folders);
     await imapCommand(socket, "M003", "SELECT " + quote(sourceFolder));
 
+    // Resolve stable Gmail IDs to UIDs in the selected folder with ONE
+    // search per batch of 50 IDs instead of one search per message.
+    const resolveUids = async (stableIds: string[]): Promise<number[]> => {
+      const resolved: number[] = [];
+      for (let i = 0; i < stableIds.length; i += 50) {
+        checkDeadline();
+        const batch = stableIds.slice(i, i + 50);
+        const terms = batch.map((id) => `X-GM-MSGID ${id}`).join(" OR ");
+        const criteria = batch.length === 1 ? terms : `OR ${terms}`;
+        const found = await imapCommand(socket, "M011", `UID SEARCH ${criteria}`);
+        resolved.push(...parseSearchUids(found));
+      }
+      return [...new Set(resolved)];
+    };
+
     let targets: number[] = [];
     let stableIds = [...new Set(gmailMessageIds.filter((id) => /^\d{1,30}$/.test(id)))];
     if (action === "emptyTrash" || action === "markAllRead") {
       const found = await imapCommand(socket, "M004", "UID SEARCH ALL");
       targets = parseSearchUids(found);
     } else {
-      // Resolve Gmail's cross-folder stable message IDs to fresh UIDs in the
-      // currently selected mailbox. IMAP UIDs are not stable across folders.
-      for (const stableId of stableIds) {
-        const matches = parseSearchUids(await imapCommand(socket, "M011", "UID SEARCH X-GM-MSGID " + stableId));
-        if (matches.length !== 1) {
-          throw new Error("Gmail could not find one of the selected messages in this folder. Refresh the folder and select the messages again. No messages were changed.");
-        }
-        targets.push(matches[0]!);
+      targets = await resolveUids(stableIds);
+      if (targets.length !== stableIds.length) {
+        throw new Error("Gmail could not find every selected message in this folder. Refresh the folder and select the messages again. No messages were changed.");
       }
     }
-    const set = uidSet(targets);
-    if (targets.length) {
+    for (const batch of batched(targets)) {
+      checkDeadline();
+      const set = uidSet(batch);
+      if (!set) continue;
       if (action === "markAllRead" || action === "read") {
         await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Seen)");
       } else if (action === "unread") {
@@ -470,21 +491,15 @@ export async function updateProfessionalMailboxMessages(
       remaining = parseSearchUids(check).length;
       verified = remaining === 0;
     } else if (action === "delete") {
-      for (const stableId of stableIds) {
-        const check = await imapCommand(socket, "M009", "UID SEARCH X-GM-MSGID " + stableId);
-        if (parseSearchUids(check).length > 0) remaining += 1;
-      }
+      const stillThere = await resolveUids(stableIds);
+      remaining = stillThere.length;
       verified = remaining === 0;
     } else if (action === "trash" || action === "restore") {
       const destination = action === "trash" ? trashFolder : "INBOX";
       await imapCommand(socket, "M009", "SELECT " + quote(destination));
-      let foundCount = 0;
-      for (const stableId of stableIds) {
-        const check = await imapCommand(socket, "M010", "UID SEARCH X-GM-MSGID " + stableId);
-        if (parseSearchUids(check).length > 0) foundCount += 1;
-      }
-      remaining = stableIds.length - foundCount;
-      verified = foundCount === stableIds.length;
+      const foundInDestination = await resolveUids(stableIds);
+      remaining = stableIds.length - foundInDestination.length;
+      verified = foundInDestination.length === stableIds.length;
     } else {
       verified = true;
     }

@@ -228,12 +228,24 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     if (!profileId || actionBusy || (action !== "emptyTrash" && action !== "markAllRead" && selectedIds.length === 0)) return;
     if ((action === "delete" || action === "emptyTrash") && !window.confirm(action === "emptyTrash" ? "Permanently delete everything currently in Trash? This cannot be undone." : "Permanently delete the selected messages? This cannot be undone.")) return;
     setActionBusy(true); setError(""); setNotice("");
+    // Safety timeout: if Gmail/the network ever stalls, stop waiting after
+    // 120s with a clear message instead of hanging forever with every
+    // button greyed out. The server action also stops itself at 90s.
+    const timeoutId = window.setTimeout(() => {
+      setActionBusy(false);
+      setError("This is taking too long. Gmail may still finish in the background — tap the refresh button to check the folder.");
+    }, 120_000);
     try {
       const chunks = action === "emptyTrash" || action === "markAllRead"
         ? [selectedIds]
         : Array.from({ length: Math.ceil(selectedIds.length / 100) }, (_, index) => selectedIds.slice(index * 100, (index + 1) * 100));
       const results = [];
-      for (const messageIds of chunks) {
+      for (let index = 0; index < chunks.length; index += 1) {
+        const messageIds = chunks[index]!;
+        const doneCount = index * 100;
+        setNotice(action === "emptyTrash" || action === "markAllRead"
+          ? "Working on the whole folder in Gmail…"
+          : `Moving ${Math.min(doneCount + messageIds.length, selectedIds.length)} of ${selectedIds.length} message(s)…`);
         results.push(await updateProfessionalMessages({ data: { profileId, folder, messageIds, action } }));
       }
       const result = {
@@ -259,7 +271,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       }
       setRefreshKey((value) => value + 1);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Mailbox action failed."); }
-    finally { setActionBusy(false); }
+    finally { window.clearTimeout(timeoutId); setActionBusy(false); }
   }
 
   function toggleSelected(id: string) {
