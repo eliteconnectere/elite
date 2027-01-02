@@ -210,6 +210,9 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
       // Instant: show the remembered folder right away, before any network.
       setMessages(cached.messages);
       messagesRef.current = cached.messages;
+      if (folder === "Inbox" && !query && !knownIncomingIdsRef.current.has(profileId)) {
+        knownIncomingIdsRef.current.set(profileId, new Set(cached.messages.map((message) => message.id)));
+      }
       setMailboxStats({ total: cached.total, unread: cached.unread, loaded: cached.loaded, searchActive: cached.searchActive });
       setHasMore(cached.hasMore);
       setNextOffset(cached.nextOffset);
