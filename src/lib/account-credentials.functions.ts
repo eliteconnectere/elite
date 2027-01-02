@@ -40,14 +40,23 @@ export const listAccountGmailCredentials = createServerFn({ method: "POST" })
 
 export const setAccountCredentialRevealPin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { pin: string; confirmPin: string }) => {
+  .inputValidator((input: { pin: string; confirmPin: string; currentPin?: string }) => {
     if (!validPin(input?.pin) || !validPin(input?.confirmPin) || input.pin !== input.confirmPin) throw new Error("Enter and confirm the same six-digit PIN.");
-    return { pin: input.pin };
+    if (input.currentPin !== undefined && !validPin(input.currentPin)) throw new Error("Enter your current six-digit PIN.");
+    return { pin: input.pin, currentPin: input.currentPin };
   })
   .handler(async ({ context, data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { hashCredentialRevealPin } = await import("@/server/credentialRevealSecurity");
-    const { error } = await (supabaseAdmin as any).from("account_credential_reveal_security").upsert({
+    const db = supabaseAdmin as any;
+    const { data: existing, error: readError } = await db.from("account_credential_reveal_security").select("pin_hash,failed_attempts,locked_until").eq("user_id", context.userId).maybeSingle();
+    if (readError) throw readError;
+    if (existing?.pin_hash) {
+      if (existing.locked_until && new Date(existing.locked_until).getTime() > Date.now()) throw new Error("PIN changes are locked until the security cooldown ends.");
+      const { verifyCredentialRevealPin } = await import("@/server/credentialRevealSecurity");
+      if (!data.currentPin || !verifyCredentialRevealPin(data.currentPin, String(existing.pin_hash))) throw new Error("Your current reveal PIN is incorrect. Use Forgot reveal PIN to verify your email.");
+    }
+    const { error } = await db.from("account_credential_reveal_security").upsert({
       user_id: context.userId, pin_hash: hashCredentialRevealPin(data.pin), failed_attempts: 0, locked_until: null, updated_at: new Date().toISOString(),
     }, { onConflict: "user_id" });
     if (error) throw error;
@@ -72,9 +81,9 @@ export const revealAccountGmailAppPassword = createServerFn({ method: "POST" })
     const { verifyCredentialRevealPin } = await import("@/server/credentialRevealSecurity");
     if (!verifyCredentialRevealPin(data.pin, String(security.pin_hash))) {
       const attempts = Number(security.failed_attempts ?? 0) + 1;
-      const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60_000).toISOString() : null;
+      const lockedUntil = attempts >= 5 ? new Date(Date.now() + 10 * 60_000).toISOString() : null;
       await db.from("account_credential_reveal_security").update({ failed_attempts: attempts >= 5 ? 0 : attempts, locked_until: lockedUntil, updated_at: new Date().toISOString() }).eq("user_id", context.userId);
-      throw new Error(lockedUntil ? "Five incorrect attempts. Credential reveal is locked for 15 minutes." : `Incorrect PIN. ${5 - attempts} attempt(s) remaining.`);
+      throw new Error(lockedUntil ? "Five incorrect attempts. Credential reveal is locked for 10 minutes." : `Incorrect PIN. ${5 - attempts} attempt(s) remaining.`);
     }
     await db.from("account_credential_reveal_security").update({ failed_attempts: 0, locked_until: null, updated_at: new Date().toISOString() }).eq("user_id", context.userId);
     const { data: row, error } = await db.from("inbox_cleanup_profiles").select("app_password_ciphertext")
