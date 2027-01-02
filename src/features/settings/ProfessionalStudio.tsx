@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Archive, Inbox, Mail, MailOpen, RefreshCw, Search, Send, ShieldAlert, Trash2, AlertTriangle, Reply, X } from "lucide-react";
 import type { GmailProfile } from "@/lib/gmail.functions";
 import type { NotificationKind } from "@/features/settings/settings";
-import { getProfessionalMessage, listProfessionalMessages, replyProfessionalMessage, updateProfessionalMessages } from "@/lib/professional-mailbox.functions";
+import { getProfessionalFolderCounts, getProfessionalMessage, listProfessionalMessages, replyProfessionalMessage, updateProfessionalMessages } from "@/lib/professional-mailbox.functions";
 
 type Folder = "Inbox" | "Sent" | "Drafts" | "Spam" | "All Mail" | "Trash";
 type MailRow = { profileId: string; accountEmail: string; id: string; threadId: string; from: string; subject: string; date: string; snippet: string; unread: boolean; isBounce: boolean };
@@ -18,6 +18,20 @@ type MailboxCache = { savedAt: number; messages: MailRow[]; total: number; unrea
 function mailboxCacheKey(profileId: string, folder: Folder, query: string) {
   return "elite:mailbox:v3:" + profileId + ":" + folder + ":" + query.trim().toLowerCase();
 }
+/** Gmail-style row date: time today, "Yesterday", weekday this week, else a short date. */
+function formatMailDate(value: string): string {
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return value;
+  const date = new Date(parsed);
+  const now = new Date();
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const dayDiff = Math.round((startOf(now) - startOf(date)) / 86_400_000);
+  if (dayDiff === 0) return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (dayDiff === 1) return "Yesterday";
+  if (dayDiff > 1 && dayDiff < 7) return date.toLocaleDateString([], { weekday: "short" });
+  return date.toLocaleDateString([], { month: "short", day: "numeric", year: date.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
+
 // How long a remembered folder stays "fresh" before a background refresh.
 // Within this window switching folders is instant with no network call at
 // all; after it, the remembered copy shows instantly while Gmail refreshes
@@ -96,6 +110,20 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
   const activeProfile = useMemo(() => profiles.find((profile) => profile.id === profileId), [profiles, profileId]);
   const [messages, setMessages] = useState<MailRow[]>([]);
   const [mailboxStats, setMailboxStats] = useState({ total: 0, unread: 0, loaded: 0, searchActive: false });
+  // Gmail sidebar numbers for EVERY folder (total + unread), refreshed from
+  // Gmail directly — independent of which folder is open or how much of it
+  // has been scrolled into memory.
+  const [folderCounts, setFolderCounts] = useState<Record<string, { total: number; unread: number }>>({});
+  const folderCountsBusyRef = useRef(false);
+  async function refreshFolderCounts() {
+    if (!profileId || folderCountsBusyRef.current) return;
+    folderCountsBusyRef.current = true;
+    try {
+      const result = await getProfessionalFolderCounts({ data: { profileId } });
+      if (result?.counts) setFolderCounts(result.counts);
+    } catch { /* keep last known counts; the message list itself still loads */ }
+    finally { folderCountsBusyRef.current = false; }
+  }
   const [loading, setLoading] = useState(false);
 
   function remember(key: string, value: MailboxCache) {
@@ -223,7 +251,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
       setMessages(cached.messages);
       messagesRef.current = cached.messages;
       if (folder === "Inbox" && !query && !knownIncomingIdsRef.current.has(profileId)) {
-        knownIncomingIdsRef.current.set(profileId, new Set(cached.messages.map((message) => message.id)));
+        knownIncomingIdsRef.current.set(profileId, new Set(cached.messages.map((message) => `${message.profileId}:${message.id}`)));
       }
       setMailboxStats({ total: cached.total, unread: cached.unread, loaded: cached.loaded, searchActive: cached.searchActive });
       setHasMore(cached.hasMore);
@@ -243,12 +271,28 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileId, folder, refreshKey, query]);
 
-  // Quiet background refresh of the visible folder only. Remembered folders
-  // are never re-fetched here, so switching between them stays instant.
+  // Quiet background refresh of the visible folder only, every minute —
+  // the way Gmail keeps the open folder current. Remembered folders are
+  // never re-fetched here, so switching between them stays instant. Coming
+  // back to the app (visibility) refreshes immediately instead of waiting.
   useEffect(() => {
     if (!profileId) return;
-    const timer = window.setInterval(() => { void loadMessages(0, false, true); }, 5 * 60_000);
-    return () => window.clearInterval(timer);
+    void refreshFolderCounts();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadMessages(0, false, true);
+      void refreshFolderCounts();
+    }, 60_000);
+    const onVisible = () => {
+      if (!document.hidden) {
+        void loadMessages(0, false, true);
+        void refreshFolderCounts();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileId, folder, query]);
 
@@ -279,8 +323,26 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
     try {
       const detail = await getProfessionalMessage({ data: { profileId: message.profileId, folder, messageId: message.id } });
       setSelected({ ...message, ...detail });
-      setMessages((current) => current.map((item) => item.id === message.id ? { ...item, unread: false } : item));
-      messagesRef.current = messagesRef.current.map((item) => item.id === message.id ? { ...item, unread: false } : item);
+      const wasUnread = message.unread;
+      setMessages((current) => current.map((item) => item.profileId === message.profileId && item.id === message.id ? { ...item, unread: false } : item));
+      messagesRef.current = messagesRef.current.map((item) => item.profileId === message.profileId && item.id === message.id ? { ...item, unread: false } : item);
+      if (wasUnread) {
+        // Opening marks the message read in Gmail (server-side), so the
+        // unread number drops instantly here too — and the remembered
+        // folder copy is updated so switching away and back stays correct.
+        setMailboxStats((stats) => ({ ...stats, unread: Math.max(0, stats.unread - 1) }));
+        setFolderCounts((counts) => {
+          const current = counts[folder];
+          return current ? { ...counts, [folder]: { ...current, unread: Math.max(0, current.unread - 1) } } : counts;
+        });
+        const cacheKey = mailboxCacheKey(profileId, folder, query);
+        const cached = memoryRef.current.get(cacheKey);
+        if (cached) {
+          const updatedCache = { ...cached, unread: Math.max(0, cached.unread - 1), messages: cached.messages.map((item) => item.profileId === message.profileId && item.id === message.id ? { ...item, unread: false } : item) };
+          memoryRef.current.set(cacheKey, updatedCache);
+          writeMailboxCache(cacheKey, updatedCache);
+        }
+      }
       setReply("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Message could not be opened."); }
     finally { setBusy(false); }
@@ -437,7 +499,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
       <header className="flex shrink-0 items-center gap-3 border-b border-line bg-white px-4 py-3 sm:px-6">
         <button type="button" onClick={onBack} aria-label="Back to Sending Workspace" className="grid size-10 shrink-0 place-items-center rounded-xl border border-line text-ink hover:bg-soft"><ArrowLeft className="size-4" /></button>
         <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-brand">Elite Connectere · Sending Workspace</p><h1 className="truncate text-[18px] font-bold">Inbox</h1></div>
-        <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={!profileId} className="grid size-10 place-items-center rounded-xl border border-line text-ink disabled:opacity-40" aria-label="Refresh mailbox"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
+        <button type="button" onClick={() => { setRefreshKey((value) => value + 1); void refreshFolderCounts(); }} disabled={!profileId} className="grid size-10 place-items-center rounded-xl border border-line text-ink disabled:opacity-40" aria-label="Refresh mailbox"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -449,7 +511,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
             {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.email}</option>)}
           </select>
           <div className="mt-2 -mx-1 flex gap-2 overflow-x-auto overscroll-x-contain pb-1 lg:mx-0 lg:mt-4 lg:grid lg:grid-cols-1 lg:overflow-visible">
-            {folders.map(({ name, icon: Icon }) => <button key={name} type="button" onClick={() => changeFolder(name)} className={`flex min-h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-[11px] font-semibold transition-colors lg:min-h-10 lg:justify-start lg:text-[12px] ${folder === name ? "bg-brand-soft text-brand" : "text-ink-soft hover:bg-soft"}`}><Icon className="size-4" /><span>{name}</span></button>)}
+            {folders.map(({ name, icon: Icon }) => { const counts = folderCounts[name]; const unread = counts?.unread ?? 0; const active = folder === name; return <button key={name} type="button" onClick={() => changeFolder(name)} className={`flex min-h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-[11px] font-semibold transition-colors lg:min-h-10 lg:justify-start lg:text-[12px] ${active ? "bg-brand-soft text-brand" : "text-ink-soft hover:bg-soft"}`}><Icon className="size-4" /><span>{name}</span>{counts && unread > 0 && <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold leading-none ${active ? "bg-brand text-white" : "bg-brand-soft text-brand"}`}>{unread > 999 ? "999+" : unread}</span>}{counts && active && <span className="hidden text-[10px] font-semibold text-ink-soft lg:inline">{counts.total.toLocaleString()}</span>}</button>; })}
           </div>
           <p className="mt-4 hidden rounded-xl bg-soft p-3 text-[10px] leading-relaxed text-ink-soft lg:block">Live mailbox view for your connected Gmail accounts. Messages and activity are loaded from Gmail, not generated campaign estimates.</p>
         </aside>
@@ -505,7 +567,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
               </div>
               {loading ? <div className="p-8 text-center text-[12px] text-ink-soft">Loading messages…</div> :
                 messages.length === 0 ? <div className="p-8 text-center text-[12px] text-ink-soft">{profileId ? "No messages found in this folder." : "Connect a Gmail account first."}</div> :
-                <div className="divide-y divide-line">{messages.map((message) => <div key={`${message.profileId}:${message.id}`} className={`flex items-start gap-2 px-3 py-3 transition-colors hover:bg-soft ${selected?.profileId === message.profileId && selected?.id === message.id ? "bg-brand" : "bg-transparent"}`}><input aria-label={`Select ${message.subject}`} type="checkbox" disabled={isAllInboxes} checked={!isAllInboxes && selectedIds.includes(message.id)} onChange={() => toggleSelected(message.id)} className="mt-2 shrink-0" /><button type="button" onClick={() => void openMessage(message)} className="min-w-0 flex-1 text-left"><div className="flex items-start gap-2"><span className={`mt-1.5 size-2 shrink-0 rounded-full ${message.unread ? "bg-brand" : "bg-transparent"}`} /><span className="min-w-0 flex-1 truncate text-[12px] font-bold">{message.from || "Sender details unavailable"}</span><span className="shrink-0 text-[9px] text-ink-soft">{message.date}</span></div><p className="ml-4 mt-1 truncate text-[12px] font-semibold">{message.subject}{message.isBounce && <span className="ml-2 inline-flex rounded-md bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-900">BOUNCE BACK</span>}</p><p className="ml-4 mt-1 truncate text-[10px] font-semibold text-brand">{message.accountEmail}</p><p className="ml-4 mt-1 line-clamp-2 text-[11px] text-ink-soft">{message.snippet}</p></button></div>)}</div>}
+                <div className="divide-y divide-line">{messages.map((message) => <div key={`${message.profileId}:${message.id}`} className={`flex items-start gap-2 px-3 py-3 transition-colors hover:bg-soft ${selected?.profileId === message.profileId && selected?.id === message.id ? "bg-brand" : "bg-transparent"}`}><input aria-label={`Select ${message.subject}`} type="checkbox" disabled={isAllInboxes} checked={!isAllInboxes && selectedIds.includes(message.id)} onChange={() => toggleSelected(message.id)} className="mt-2 shrink-0" /><button type="button" onClick={() => void openMessage(message)} className="min-w-0 flex-1 text-left"><div className="flex items-start gap-2"><span className={`mt-1.5 size-2 shrink-0 rounded-full ${message.unread ? "bg-brand" : "bg-transparent"}`} /><span className={`min-w-0 flex-1 truncate text-[12px] ${message.unread ? "font-bold text-ink" : "font-semibold text-ink-soft"}`}>{message.from || "Sender details unavailable"}</span><span className="shrink-0 text-[9px] text-ink-soft">{formatMailDate(message.date)}</span></div><p className={`ml-4 mt-1 truncate text-[12px] ${message.unread ? "font-bold text-ink" : "font-semibold text-ink-soft"}`}>{message.subject}{message.isBounce && <span className="ml-2 inline-flex rounded-md bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-900">BOUNCE BACK</span>}</p><p className="ml-4 mt-1 truncate text-[10px] font-semibold text-brand">{message.accountEmail}</p><p className="ml-4 mt-1 line-clamp-2 text-[11px] text-ink-soft">{message.snippet}</p></button></div>)}</div>}
               {loadingMore && <div className="p-4 text-center text-[11px] text-ink-soft">Loading the next 100 messages…</div>}
               {!loadingMore && hasMore && <div className="p-3 text-center text-[10px] text-ink-soft">Scroll down to load the next 100 messages.</div>}
               {!loadingMore && !hasMore && messages.length > 0 && <div className="p-3 text-center text-[10px] text-ink-soft">All {mailboxStats.total} messages in this folder have been loaded.</div>}

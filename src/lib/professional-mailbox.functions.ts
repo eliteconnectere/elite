@@ -138,6 +138,68 @@ export const searchProfessionalMessagesForRex = createServerFn({ method: "POST" 
     };
   });
 
+/**
+ * Gmail-style sidebar counts: total + unread for EVERY folder, asked from
+ * Gmail directly (STATUS) instead of counting loaded previews. With
+ * profileId "__all__" the counts sum every connected account, exactly like
+ * the combined view. Fast enough to refresh every minute.
+ */
+export const getProfessionalFolderCounts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { profileId: string }) => {
+    const profileId = String(input?.profileId ?? "").trim();
+    if (!profileId) throw new Error("Choose a connected Gmail account first.");
+    return { profileId };
+  })
+  .handler(async ({ data, context }) => {
+    const { fetchProfessionalFolderCounts } = await import("@/worker/inboxCleanupMail");
+    const profileRows = data.profileId === "__all__"
+      ? await listProfileRows(context.userId, "google_mail")
+      : [await getProfileRow(context.userId, "google_mail", data.profileId)].filter(Boolean) as NonNullable<Awaited<ReturnType<typeof getProfileRow>>>[];
+    const counts: Record<string, { total: number; unread: number }> = {};
+    for (const folder of FOLDERS) counts[folder] = { total: 0, unread: 0 };
+    const settled = await Promise.all(profileRows.map(async (profile) => {
+      try {
+        const { appPassword } = await mailboxContext(context.userId, profile.id);
+        return await fetchProfessionalFolderCounts(profile.account_email, appPassword, [...FOLDERS]);
+      } catch {
+        return null; // one unavailable account must not blank the others
+      }
+    }));
+    for (const result of settled) {
+      if (!result) continue;
+      for (const folder of FOLDERS) {
+        const part = result[folder];
+        if (part) { counts[folder]!.total += part.total; counts[folder]!.unread += part.unread; }
+      }
+    }
+    return { profileId: data.profileId, counts };
+  });
+
+/**
+ * Arrival watcher feed: newest Inbox IDs for EVERY connected account
+ * (namespaced by profile), fetched without previews/bodies so the
+ * workspace can check every minute cheaply. The client compares against
+ * its persisted known-ID set and alerts only for genuinely new mail.
+ */
+export const checkProfessionalInboxArrivals = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((_input: Record<string, never>) => ({}))
+  .handler(async ({ context }) => {
+    const { fetchInboxHeadIds } = await import("@/worker/inboxCleanupMail");
+    const profileRows = await listProfileRows(context.userId, "google_mail");
+    const settled = await Promise.all(profileRows.map(async (profile) => {
+      try {
+        const { appPassword } = await mailboxContext(context.userId, profile.id);
+        const ids = await fetchInboxHeadIds(profile.account_email, appPassword, 30);
+        return { profileId: profile.id, account: profile.account_email, ids: ids.map((id) => `${profile.id}:${id}`) };
+      } catch {
+        return { profileId: profile.id, account: profile.account_email, ids: [] as string[] };
+      }
+    }));
+    return { accounts: settled };
+  });
+
 export const getProfessionalMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { profileId: string; folder: string; messageId: string }) => {

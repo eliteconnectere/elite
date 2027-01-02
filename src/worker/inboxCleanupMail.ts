@@ -395,6 +395,73 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
 }
 
 
+/**
+ * Fast per-folder counts for the Gmail-style sidebar badges. STATUS asks
+ * Gmail directly (no SEARCH, no message fetch), so every folder's total +
+ * unread can refresh in well under a second — this is what real Gmail shows
+ * next to Inbox/Sent/Drafts/Spam/All Mail/Trash.
+ */
+export async function fetchProfessionalFolderCounts(
+  email: string,
+  appPassword: string,
+  labels: string[],
+): Promise<Record<string, { total: number; unread: number }>> {
+  const socket = await openTls("imap.gmail.com", 993);
+  try {
+    await waitFor(socket, (value) => /^\* OK/m.test(value));
+    await imapCommand(socket, "C001", `LOGIN ${quote(email)} ${quote(appPassword)}`);
+    const listing = await imapCommand(socket, "C002", 'LIST "" "*"');
+    const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
+    const result: Record<string, { total: number; unread: number }> = {};
+    let step = 3;
+    for (const label of labels) {
+      const folder = resolveMailboxFolder(label, listing, folders);
+      const tag = `C${String(step).padStart(3, "0")}`;
+      step += 1;
+      try {
+        const status = await imapCommand(socket, tag, `STATUS ${quote(folder)} (MESSAGES UNSEEN)`);
+        const values = status.match(/\(MESSAGES (\d+) UNSEEN (\d+)\)/i);
+        result[label] = values ? { total: Number(values[1]), unread: Number(values[2]) } : { total: 0, unread: 0 };
+      } catch {
+        result[label] = { total: 0, unread: 0 };
+      }
+    }
+    await imapCommand(socket, "C099", "LOGOUT").catch(() => "");
+    return result;
+  } finally { socket.end(); }
+}
+
+/**
+ * Newest Inbox message IDs only (no previews, no bodies) for the arrival
+ * watcher: SEARCH ALL for the newest UIDs, then one tiny FETCH for their
+ * X-GM-MSGIDs. Cheap enough to run every minute for every connected
+ * account, unlike a full 100-message preview page.
+ */
+export async function fetchInboxHeadIds(email: string, appPassword: string, limit = 30): Promise<string[]> {
+  const socket = await openTls("imap.gmail.com", 993);
+  try {
+    await waitFor(socket, (value) => /^\* OK/m.test(value));
+    await imapCommand(socket, "H001", `LOGIN ${quote(email)} ${quote(appPassword)}`);
+    await imapCommand(socket, "H002", `EXAMINE ${quote("INBOX")}`);
+    const found = await imapCommand(socket, "H003", "UID SEARCH ALL");
+    const uids = parseSearchUids(found).slice(-Math.max(1, Math.min(100, limit)));
+    if (!uids.length) {
+      await imapCommand(socket, "H099", "LOGOUT").catch(() => "");
+      return [];
+    }
+    const response = await imapCommandBytes(socket, "H004", `UID FETCH ${uidSet(uids)} (UID X-GM-MSGID)`);
+    await imapCommand(socket, "H099", "LOGOUT").catch(() => "");
+    const ids: string[] = [];
+    for (const chunk of splitFetchResponses(response)) {
+      const uid = uidFromFetchChunk(chunk);
+      const gmailId = parseGmailMessageIds(chunk.toString("latin1"))[0];
+      if (gmailId) ids.push(gmailId);
+      else if (uid != null) ids.push(`u${uid}`);
+    }
+    return ids;
+  } finally { socket.end(); }
+}
+
 export async function fetchProfessionalMessage(email: string, appPassword: string, label: string, gmailMessageId: string) {
   const socket = await openTls("imap.gmail.com", 993);
   try {

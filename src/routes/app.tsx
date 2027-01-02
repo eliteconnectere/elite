@@ -1180,12 +1180,18 @@ function Workspace() {
       if (cancelled || inboxWatcherBusyRef.current || document.hidden) return;
       inboxWatcherBusyRef.current = true;
       try {
-        const { listProfessionalMessages } = await import("@/lib/professional-mailbox.functions");
-        const profileId = profiles[0]?.id;
-        if (!profileId) return;
-        const result = await listProfessionalMessages({ data: { profileId, folder: "Inbox", offset: 0 } }) as { messages?: Array<{ id?: string }>; total?: number };
+        // Watch EVERY connected Gmail account (not just the first): the
+        // account used for sending may not be profiles[0]. The light check
+        // fetches only newest message IDs — no previews/bodies — so running
+        // it every minute for all accounts stays fast and reliable.
+        const { checkProfessionalInboxArrivals } = await import("@/lib/professional-mailbox.functions");
+        const result = await checkProfessionalInboxArrivals({ data: {} }) as { accounts?: Array<{ profileId?: string; account?: string; ids?: string[] }> };
         if (cancelled) return;
-        const currentIds = new Set((result?.messages ?? []).map((message) => String(message.id ?? "")).filter(Boolean));
+        const currentIds = new Set<string>();
+        for (const account of result?.accounts ?? []) {
+          for (const id of account?.ids ?? []) currentIds.add(String(id));
+        }
+        if (currentIds.size === 0) return;
         const userId = uidRef.current;
         if (!userId) return;
         let knownIds = inboxKnownMessageIdsRef.current;
@@ -1198,7 +1204,18 @@ function Workspace() {
           if (error) throw error;
           if (cancelled) return;
           if (saved) {
-            knownIds = new Set(Array.isArray(saved.known_message_ids) ? saved.known_message_ids.map(String) : []);
+            knownIds = new Set<string>();
+            for (const value of Array.isArray(saved.known_message_ids) ? saved.known_message_ids.map(String) : []) {
+              knownIds.add(value);
+              // Legacy rows stored bare Gmail IDs (first account only). Also
+              // register each bare ID under every current account so the
+              // old baseline keeps suppressing alerts after this upgrade.
+              if (!value.includes(":")) {
+                for (const account of result?.accounts ?? []) {
+                  if (account?.profileId) knownIds.add(`${account.profileId}:${value}`);
+                }
+              }
+            }
             inboxNoticeCountRef.current = Number(saved.pending_count) || 0;
             setInboxNoticeCount(inboxNoticeCountRef.current);
             setInboxNewArrival(inboxNoticeCountRef.current > 0);
@@ -1221,7 +1238,7 @@ function Workspace() {
         }
         const { error: saveError } = await supabase.from("inbox_notification_state").upsert({
           user_id: userId,
-          known_message_ids: [...knownIds!],
+          known_message_ids: [...knownIds!].slice(-2000),
           pending_count: inboxNoticeCountRef.current,
           updated_at: new Date().toISOString(),
         }, { onConflict: "user_id" });
