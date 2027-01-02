@@ -199,10 +199,15 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
 
   async function openMessage(message: MailRow) {
     setBusy(true); setError(""); setNotice("");
+    // Show the message instantly from the preview already on screen, then
+    // fill in the full body when Gmail answers — like tapping in Gmail,
+    // where the message is just there instead of a blank wait.
+    setSelected({ ...message, to: "", body: "", messageIdHeader: "", references: "" });
     try {
       const detail = await getProfessionalMessage({ data: { profileId, folder, messageId: message.id } });
       setSelected({ ...message, ...detail });
       setMessages((current) => current.map((item) => item.id === message.id ? { ...item, unread: false } : item));
+      messagesRef.current = messagesRef.current.map((item) => item.id === message.id ? { ...item, unread: false } : item);
       setReply("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Message could not be opened."); }
     finally { setBusy(false); }
@@ -344,10 +349,10 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
                 <div className="mb-4 flex items-center justify-between gap-2"><button type="button" onClick={() => setSelected(null)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand sm:hidden"><ArrowLeft className="size-4" /> Messages</button><button type="button" onClick={() => setSelected(null)} aria-label="Close message" className="ml-auto grid size-9 place-items-center rounded-lg border border-line bg-white"><X className="size-4" /></button></div>
                                 <h2 className="break-words text-xl font-bold">{selected.subject}</h2>
                 <div className="mt-3 rounded-xl border border-line bg-white p-3 text-[11px]"><p><strong>From:</strong> {selected.from}</p><p className="mt-1"><strong>To:</strong> {selected.to}</p><p className="mt-1"><strong>Date:</strong> {selected.date}</p></div>
-                <pre className="mt-4 whitespace-pre-wrap break-words rounded-xl border border-line bg-white p-4 text-[12px] leading-relaxed">{selected.body || selected.snippet || "The email was retrieved, but its message content could not be decoded into readable text. This can happen with an unsupported or attachment-only email format."}</pre>
-                {folder !== "Sent" && folder !== "Drafts" && <div className="mt-5 rounded-xl border border-line bg-white p-4">
+                {busy && !selected.body ? <div className="mt-4 rounded-xl border border-line bg-white p-8 text-center text-[12px] text-ink-soft">Opening message…</div> : <pre className="mt-4 whitespace-pre-wrap break-words rounded-xl border border-line bg-white p-4 text-[12px] leading-relaxed">{selected.body || selected.snippet || "The email was retrieved, but its message content could not be decoded into readable text. This can happen with an unsupported or attachment-only email format."}</pre>}
+                {folder !== "Drafts" && <div className="mt-5 rounded-xl border border-line bg-white p-4">
                   <div className="mb-3 flex items-center gap-2"><Reply className="size-4 text-brand" /><h3 className="text-[13px] font-bold">Reply</h3></div>
-                  <textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={6} placeholder="Write your reply…" className="w-full resize-y rounded-xl border border-line bg-background p-3 text-[12px] outline-none focus:border-brand" />
+                  <textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={6} placeholder="Write your reply…" className="w-full resize-y rounded-xl border border-line bg-white p-4 text-[12px] outline-none focus:border-brand" />
                   <div className="mt-3 flex justify-end"><button type="button" onClick={() => void sendReply()} disabled={replyBusy || !reply.trim()} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-brand px-4 text-[12px] font-bold text-white disabled:opacity-50"><Send className="size-4" />{replyBusy ? "Sending…" : "Send reply"}</button></div>
                 </div>}
               </div>

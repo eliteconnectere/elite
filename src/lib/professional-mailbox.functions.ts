@@ -57,7 +57,7 @@ export const getProfessionalMessage = createServerFn({ method: "POST" })
     const profileId = String(input?.profileId ?? "").trim();
     const folder = String(input?.folder ?? "Inbox");
     const gmailMessageId = String(input?.messageId ?? "");
-    if (!profileId || !FOLDERS.includes(folder as Folder) || !/^\\d{1,30}$/.test(gmailMessageId)) throw new Error("Choose a valid message first.");
+    if (!profileId || !FOLDERS.includes(folder as Folder) || !/^(\d{1,64}|u\d{1,20})$/.test(gmailMessageId)) throw new Error("Choose a valid message first.");
     return { profileId, folder: folder as Folder, gmailMessageId };
   })
   .handler(async ({ data, context }) => {
@@ -80,7 +80,7 @@ export const replyProfessionalMessage = createServerFn({ method: "POST" })
     const folder = String(input?.folder ?? "Inbox");
     const gmailMessageId = String(input?.messageId ?? "");
     const body = String(input?.body ?? "").trim();
-    if (!profileId || !FOLDERS.includes(folder as Folder) || !/^\\d{1,30}$/.test(gmailMessageId) || !body || body.length > 100000) {
+    if (!profileId || !FOLDERS.includes(folder as Folder) || !/^(\d{1,64}|u\d{1,20})$/.test(gmailMessageId) || !body || body.length > 100000) {
       throw new Error("Enter a reply before sending.");
     }
     return { profileId, folder: folder as Folder, gmailMessageId, body };
@@ -106,7 +106,7 @@ export const updateProfessionalMessages = createServerFn({ method: "POST" })
     const action = input?.action;
     const messageIds = Array.isArray(input?.messageIds) ? input.messageIds.slice(0, 100).map(String) : [];
     if (!profileId || !FOLDERS.includes(folder as Folder) || !["read", "unread", "trash", "restore", "delete", "emptyTrash", "markAllRead"].includes(action)) throw new Error("Choose a valid mailbox action.");
-    if (action !== "emptyTrash" && action !== "markAllRead" && (!messageIds.length || messageIds.some((id) => !/^\d{1,30}$/.test(id)))) throw new Error("Select at least one valid message.");
+    if (action !== "emptyTrash" && action !== "markAllRead" && (!messageIds.length || messageIds.some((id) => !/^(\d{1,64}|u\d{1,20})$/.test(id)))) throw new Error("Select at least one valid message.");
     return { profileId, folder: folder as Folder, messageIds, action };
   })
   .handler(async ({ data, context }) => {

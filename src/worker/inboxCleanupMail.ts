@@ -249,7 +249,11 @@ function parseFetched(uid: number, folder: string, response: Buffer): Profession
   const from = decodeHeader(rawFrom);
   const subject = decodeHeader(headers["subject"] ?? "(no subject)");
   return {
-    uid, gmailMessageId: parseGmailMessageIds(response.toString("latin1"))[0] ?? "", folder, from, replyTo: decodeHeader(headers["reply-to"] ?? ""), to: decodeHeader(headers["to"] ?? ""), subject,
+    // Never emit an empty stable ID: if Gmail's X-GM-MSGID is missing from a
+    // chunk, fall back to the IMAP UID prefixed with "u" so the row still
+    // has a unique, openable identity instead of "" (which the server then
+    // rejected with "Choose a valid message first" on tap).
+    uid, gmailMessageId: parseGmailMessageIds(response.toString("latin1"))[0] ?? `u${uid}`, folder, from, replyTo: decodeHeader(headers["reply-to"] ?? ""), to: decodeHeader(headers["to"] ?? ""), subject,
     date: headers["date"] ?? "", messageId: headers["message-id"] ?? "",
     references: headers["references"] ?? "", body, snippet: body.replace(/\s+/g, " ").slice(0, 220),
     unread: !/\\Seen/i.test(flags),
@@ -395,7 +399,12 @@ export async function fetchProfessionalMessage(email: string, appPassword: strin
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
     const folder = resolveMailboxFolder(label, listing, folders);
     await imapCommand(socket, "D003", `SELECT ${quote(folder)}`);
-    const matches = parseSearchUids(await imapCommand(socket, "D004", `UID SEARCH X-GM-MSGID ${gmailMessageId}`));
+    // Fallback rows carry a u<uid> identity (see parseFetched): fetch that
+    // UID directly instead of searching by X-GM-MSGID.
+    const fallbackUid = /^u(\d{1,20})$/.exec(gmailMessageId)?.[1];
+    const matches = fallbackUid
+      ? [Number(fallbackUid)]
+      : parseSearchUids(await imapCommand(socket, "D004", `UID SEARCH X-GM-MSGID ${gmailMessageId}`));
     const uid = matches[0];
     if (!uid) throw new Error("This message is no longer in the selected Gmail folder. Refresh the folder and try again.");
     const response = await imapCommandBytes(socket, "D005", `UID FETCH ${uid} (UID X-GM-MSGID FLAGS BODY.PEEK[])`);
