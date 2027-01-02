@@ -1388,6 +1388,16 @@ do not invent it.
           }
         }
       }
+      // Never tell the owner an approval card exists unless this turn
+      // actually produced a valid mailbox approval marker. This prevents
+      // model-generated prose from referring to an invisible/nonexistent button.
+      const hasPreparedMailboxApproval = collectedMarkers.some(m =>
+        m.includes("REX_MAILBOX_APPROVAL") || m.includes("REX_MAILBOX_SEARCH_APPROVAL")
+      );
+      const claimsInvisibleMailboxCard = /(?:approval card|approve\s*&\s*execute|tap\s+approve|card\s+(?:is|should be)\s+(?:right )?above)/i.test(reply);
+      if (!hasPreparedMailboxApproval && claimsInvisibleMailboxCard) {
+        reply = "I haven't prepared a Gmail approval button yet, so there is nothing to tap. No messages have been changed. Please specify the exact folder (Inbox, Sent, Drafts, Spam, All Mail or Trash) and whether you want to move its messages to Trash or permanently empty Trash. I'll show the real approval button once the target is clear.";
+      }
       if (collectedMarkers.length && !hasServerHandledFeatureCall) {
         const prose = sanitizeAssistantReply(reply);
         return (prose ? prose + "\n\n" : "") + collectedMarkers.join("\n");
