@@ -2627,6 +2627,7 @@ function AssistantReply({
     campaignApproval || campaignApproved ||
     chatApproval || chatSent || chatReadApproval || chatReadDone ||
     workspaceReadApproval || workspaceReadDone ||
+    mailboxPayload || mailboxDone || mailboxCancelled || mailboxSearchPayload || mailboxSearchDone || mailboxSearchCancelled ||
     activeWorkspaceExportPayload || activeWorkspaceExportDone || activeWorkspaceReadDone ||
     workspaceExportPayload || workspaceExportDone ||
     templateWritePayload || templateWriteDone ||

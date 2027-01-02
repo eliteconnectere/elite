@@ -641,6 +641,7 @@ function Workspace() {
   const erasingRef = useRef(false);
   const validationInFlightRef = useRef(false);
   const [validating, setValidating] = useState(false);
+  const [validationProgress, setValidationProgress] = useState<{ label: string; percent: number } | null>(null);
   const [ready, setReady] = useState(false);
   const [accepted, setAccepted] = useState(true);
 
@@ -2297,9 +2298,12 @@ function Workspace() {
       guideTo("recipients", "Add some email addresses first — paste a list or use Smart Fill.");
       return { ok: false, valid: 0, risky: 0, unverified: 0, duplicate: 0 };
     }
+    setValidationProgress({ label: "Reading recipient list", percent: 5 });
     const sourceText = validationSource.trim() || rexImportRawRef.current.trim();
     const parsed = sourceText ? parseRecipientFileText(sourceText) : recipients;
+    setValidationProgress({ label: `Checking ${parsed.length.toLocaleString()} email addresses`, percent: 15 });
     const scanned = await enrichWithDomainScan(parsed);
+    setValidationProgress({ label: "Classifying valid, risky and duplicate addresses", percent: 42 });
     const duplicates = scanned.filter((recipient) => recipient.status === "duplicate");
     let list = scanned.filter((recipient) => recipient.status !== "duplicate");
 
@@ -2312,6 +2316,7 @@ function Workspace() {
     const websiteTriggerPresent = templatesUsedForGeneration
       .some((template) => websiteTagPattern.test(template.subject) || websiteTagPattern.test(template.body));
     if (websiteTriggerPresent) {
+      setValidationProgress({ label: "Checking verified website details", percent: 52 });
       const inspectable = list.filter((recipient) => recipient.status === "valid");
       if (inspectable.length) {
         try {
@@ -2355,6 +2360,7 @@ function Workspace() {
       toast.error(duplicates.length ? "No unique recipients remain. Duplicate addresses are safely stored in Recipient Quarantine." : "No usable recipient addresses were found. Check the list and try again.");
       return { ok: false, valid: 0, risky: 0, unverified: 0, duplicate: duplicates.length };
     }
+  setValidationProgress({ label: "Checking saved delivery history", percent: 72 });
   const built = buildGenerated(list);
   const locallyCompleted = new Set(generated.filter((g) => g.sent).map(campaignMessageKey));
   const fingerprintKeys = new Map<string, string>();
@@ -2373,6 +2379,7 @@ function Workspace() {
     for (let index = 0; index < candidates.length; index += 1000) {
       historyCalls.push(findPreviouslyDeliveredMessages({ data: { candidates: candidates.slice(index, index + 1000) } }));
     }
+    setValidationProgress({ label: `Checking ${candidates.length.toLocaleString()} delivery records`, percent: 86 });
     const historyBatches = await Promise.all(historyCalls);
     durableCompleted = new Set(historyBatches.flatMap((history) => history.matchedKeys));
   } catch (error) {
@@ -2408,6 +2415,7 @@ function Workspace() {
     const validCount = list.filter(r => r.status === "valid").length;
     const riskyCount = list.filter(r => r.status === "risky").length;
     const unverifiedCount = list.filter(r => r.status === "unverified").length;
+    setValidationProgress({ label: "Validation complete", percent: 100 });
     toast.success(`Validation completed: ${validCount} valid, ${riskyCount} risky, ${unverifiedCount} unverified, ${duplicates.length} duplicate(s) quarantined.`);
     return { ok: true, valid: validCount, risky: riskyCount, unverified: unverifiedCount, duplicate: duplicates.length };
   }
@@ -2417,6 +2425,7 @@ function Workspace() {
       return { ok: false, valid: 0, risky: 0, unverified: 0, duplicate: 0 };
     }
     validationInFlightRef.current = true;
+    setValidationProgress({ label: "Starting recipient validation", percent: 2 });
     // Keep the button visually unchanged for fast local validations. Only show
     // the spinner if domain verification is still running after a short delay.
     let showTimer: number | undefined;
@@ -2430,6 +2439,7 @@ function Workspace() {
       validationFinished = true;
       if (showTimer !== undefined) window.clearTimeout(showTimer);
       setValidating(false);
+      setValidationProgress(null);
       validationInFlightRef.current = false;
     }
   }
@@ -4577,6 +4587,10 @@ function removeCategory(kind: "duplicate" | "risky") {
               window.setTimeout(() => document.querySelector('[data-tour="templates"]')?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
             } else if (p === "notifications-bell") {
               setPanel("bell");
+            } else if (p === "inbox-cleanup") {
+              setAssistOpen(false);
+              setPanel("menu");
+              setMenuView("inboxCleanup");
             } else if (p === "professional-inbox" || p === "mailbox") {
               // Rex navigation to the real Gmail mailbox. Close Rex/studios
               // first, then open the Professional Inbox (Gmail folders).
@@ -6766,6 +6780,17 @@ function removeCategory(kind: "duplicate" | "risky") {
             onChange={handleRecipientFileSelected}
             aria-label="Upload recipient email list file"
           />
+
+          {validating && validationProgress && (
+            <div role="status" aria-live="polite" className="mt-3 rounded-xl border border-line bg-soft p-3">
+              <div className="mb-2 flex items-center justify-between gap-3 text-[11px] font-semibold text-ink">
+                <span>{validationProgress.label}</span><span className="tabular-nums">{validationProgress.percent}%</span>
+              </div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-white" role="progressbar" aria-label="Recipient validation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={validationProgress.percent}>
+                <div className="h-full rounded-full bg-brand transition-[width] duration-500 ease-out" style={{ width: validationProgress.percent + "%" }} />
+              </div>
+            </div>
+          )}
 
           {(editing || !validated) && (
             <>

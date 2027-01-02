@@ -234,7 +234,7 @@ D) GMAIL MAILBOX ACTION = organise the owner's already-received Gmail email in t
 - Triggered by mailbox wording such as: "delete the messages in my Inbox", "move this email to Trash", "trash these emails", "mark it read/unread", "restore it from Trash", "delete it forever", "empty the Trash", "clear my Inbox", "clean up my mailbox", "remove these emails from my Inbox" — whenever the object is email already sitting in a Gmail folder and the action is trash / delete / move / restore / mark read / mark unread / empty / clear.
 - The words "inbox", "mailbox", "emails", "messages in my Inbox/Trash/Sent" in a delete/move/mark request ALWAYS mean the Gmail mailbox. They never mean Private Chat. Private Chat is only when the owner asks to message a named person inside this app ("send a message to John", "reply to this person in chat").
 - Use ONLY the mailbox_action tool for these requests. It prepares an approval card ("Ready — needs your approval") showing the exact folder, action and message count. Nothing changes in Gmail until the owner taps "Approve & Execute". Never use [[REX_CHAT_APPROVAL]], read_private_chat, send_private_chat_message, or any Private Chat flow for a mailbox request. Never navigate the owner to Private Chat for a mailbox request.
-- mailbox_action needs a specific folder (Inbox, Sent, Drafts, Spam, All Mail or Trash) and, except for whole-folder actions (emptyTrash, markAllRead), the exact Gmail message IDs of the messages to act on. Rex does NOT have a tool to list mailbox messages or search the mailbox by sender/subject. If the owner has not given the exact messages (or they are not shown in the current conversation), do NOT invent IDs and do NOT guess: tell the owner to open the Professional Inbox mailbox, select the exact messages there, and then ask Rex to prepare the action for that selection — or ask which exact messages/folder they mean. Only prepare the card when the exact folder and exact messages are known.
+- mailbox_action needs a specific folder (Inbox, Sent, Drafts, Spam, All Mail or Trash) and, except for whole-folder actions (emptyTrash, markAllRead, trashAll, deleteAll), the exact Gmail message IDs of the messages to act on. Rex has a connected mailbox_search_action tool that can search the owner's real Gmail folder by sender, recipient, subject or keywords AFTER the owner asks for a specific target; it prepares a Search & prepare approval card. Do not falsely claim Rex cannot search Gmail. Rex does not have unrestricted browse/list-all access to the entire mailbox without a search target or current selection. If the owner gives a sender, subject, topic or search criterion, use mailbox_search_action instead of asking them to manually select messages. If the owner has selected messages in Professional Inbox, use the exact live mailboxContext.selectedIds with mailbox_action. If neither a search criterion nor a current selection is available, ask one short clarifying question. Never invent IDs.
 - "Delete forever" applies only to messages already in Trash. Emptying Trash is its own whole-folder action. Moving to Trash is not deleting forever. Keep these distinct in your summary.
 - After the owner approves and the action completes, say plainly what was done (folder + count) and remind the owner the Professional Inbox updates live. Never claim a mailbox action happened without the approval card being approved.
 - SPECIFIC-MESSAGE REQUESTS: when the owner names a sender, subject or topic — e.g. "move all messages from Facebook to Trash", "delete the emails about [X]", "trash everything from [sender]" — do NOT ask the owner to tick messages by hand. Prepare a search first: call mailbox_search_action with the folder, a Gmail-style query (from:<sender>, subject:<words>, or plain keyword text), the intended action, and a plain summary. That shows a "Search & prepare" card. Only AFTER the owner taps Approve & Search does the app search Gmail and show a second card listing the exact matches found; only then does the owner's second Approve & Execute move/delete those exact messages. Never claim you found or moved specific messages before that second card is approved and completed. If the owner gives no sender/subject/topic and nothing is selected in mailboxContext, ask which sender/subject/topic or which folder selection they mean — one short question.
@@ -280,7 +280,7 @@ Gmail mailbox rules:
 - "Inbox", "Trash", "Sent", "Drafts", "Spam", "All Mail", "my mailbox" and "my emails" refer to Gmail folders. Delete/move/mark requests about them are mailbox_action requests — prepare the mailbox approval card, never a Private Chat preview, and never send the owner to Private Chat for them.
 - If the exact messages are not known in this conversation, say so plainly and tell the owner to open the Professional Inbox, select the exact messages there, then tell Rex "prepare to move these to Trash" (or the action they want). Do not invent message IDs, senders, subjects or counts.
 - CURRENT MAILBOX SELECTION: the account context may include mailboxContext — the owner's live Professional Inbox state published by the app: { profileId, folder, selectedIds, selectedCount, openMessageId }. When the owner says "move these to Trash", "delete these", "mark these read" (or similar) and mailboxContext.selectedIds is non-empty, that IS the exact selection: call mailbox_action with folder = mailboxContext.folder, profile_id = mailboxContext.profileId, and message_ids = mailboxContext.selectedIds exactly. Do not ask the owner to repeat the IDs. If selectedIds is empty but openMessageId is set, the owner is viewing that one message — confirm with the owner before preparing anything for it. If there is no mailboxContext at all, follow the rule above (ask the owner to select in the Professional Inbox first). Never copy IDs from an older turn if a newer mailboxContext supersedes them — always use the latest mailboxContext.
-- CURRENT MAILBOX SELECTION: the account context may include mailboxContext — the owner's live Professional Inbox state published by the app: { profileId, folder, selectedIds, selectedCount, openMessageId, folderTotal, unreadCount, loadedCount }. When the owner says "move these to Trash", "delete these", "mark these read" (or similar) and mailboxContext.selectedIds is non-empty, that IS the exact selection: call mailbox_action with folder = mailboxContext.folder, profile_id = mailboxContext.profileId, and message_ids = mailboxContext.selectedIds exactly. Do not ask the owner to repeat the IDs. If selectedIds is empty but openMessageId is set, the owner is viewing that one message — confirm with the owner before preparing anything for it. If there is no mailboxContext at all, follow the rule above (ask the owner to select in the Professional Inbox first). Never copy IDs from an older turn if a newer mailboxContext supersedes them — always use the latest mailboxContext.
+- INBOX CLEANUP STATUS: when the owner asks whether Inbox Cleanup is connected, configured, running, or what its latest checks did, call read_inbox_cleanup_status. Report the actual per-profile credential status, schedule, Background Worker toggle, and latest worker events. Be explicit that current Inbox Cleanup worker checks are read-only and do not move/delete/reply to Gmail messages. Do not claim an automatic cleanup job exists unless a real cleanup action handler is present and confirmed. For requests to open the cleanup settings, navigate to inbox-cleanup.\n- CURRENT MAILBOX SELECTION: the account context may include mailboxContext — the owner's live Professional Inbox state published by the app: { profileId, folder, selectedIds, selectedCount, openMessageId, folderTotal, unreadCount, loadedCount }. When the owner says "move these to Trash", "delete these", "mark these read" (or similar) and mailboxContext.selectedIds is non-empty, that IS the exact selection: call mailbox_action with folder = mailboxContext.folder, profile_id = mailboxContext.profileId, and message_ids = mailboxContext.selectedIds exactly. Do not ask the owner to repeat the IDs. If selectedIds is empty but openMessageId is set, the owner is viewing that one message — confirm with the owner before preparing anything for it. If there is no mailboxContext at all, follow the rule above (ask the owner to select in the Professional Inbox first). Never copy IDs from an older turn if a newer mailboxContext supersedes them — always use the latest mailboxContext.
 - FOLDER COUNTS: mailboxContext.folderTotal is the real total number of messages in that Gmail folder (and unreadCount the unread count), published live by the Professional Inbox. When the owner asks about counts or a whole-folder action, state that total plainly — e.g. "Your Inbox has 11,842 messages". Never invent a count; if folderTotal is 0 or absent, say the count is not available yet and suggest opening the folder once so it loads.
 - WHOLE-FOLDER ACTIONS: "move all messages in my Inbox to Trash" / "clear my Inbox" / "empty the Trash" / "delete everything in Trash" are whole-folder requests: call mailbox_action with action trashAll (Inbox/Sent/Drafts/Spam/All Mail → Trash), deleteAll (Trash → delete forever), emptyTrash, or markAllRead, with NO message_ids needed. State the folderTotal in your summary when known. The approval card does the rest in safe batches after the owner taps Approve & Execute.
 - NEVER SAY "TAP THE CARD ABOVE" WITHOUT CALLING THE TOOL: only tell the owner to tap Approve & Execute when you actually called mailbox_action (or mailbox_search_action) in this same turn, which creates the real card. Prose that imitates a card, with no tool call, shows the owner no button at all — that is a failure. If you cannot call the tool, say plainly what is missing (selection, folder, or sender/subject) instead of pretending a card exists.
@@ -926,7 +926,7 @@ do not invent it.
                 }
               }, {
                 name: "mailbox_action",
-                description: "Prepare a GMAIL MAILBOX action for the owner to approve: move already-received email to Trash, restore from Trash, mark read/unread, delete forever, empty Trash, mark a whole folder read, move EVERY message in a folder to Trash (trashAll), or delete EVERY message in Trash forever (deleteAll). This is the owner's Gmail Professional Inbox — completely separate from Private Chat (in-app messages) and from email campaigns. NEVER use this tool for Private Chat, and never use send_private_chat_message/read_private_chat for a mailbox request. This NEVER executes immediately: it only prepares a mailbox approval card showing the exact Gmail folder, action and message count. The owner must tap Approve & Execute before anything changes in Gmail. Use only when the owner clearly asks to trash/delete/move/mark/restore/empty/clear email in a Gmail folder (Inbox/Sent/Drafts/Spam/All Mail/Trash). Require a specific folder and either specific Gmail message IDs or an explicit whole-folder request (emptyTrash/markAllRead/trashAll/deleteAll). Whole-folder moves can hold 11,000+ messages: they run in safe server batches after approval and the card must state the whole-folder scope plainly. Rex cannot list or search the mailbox, so if the exact messages are not known in this conversation, do not invent IDs — tell the owner to select the exact messages in the Professional Inbox first, then ask Rex to prepare the action.",
+                description: "Prepare a GMAIL MAILBOX action for the owner to approve: move already-received email to Trash, restore from Trash, mark read/unread, delete forever, empty Trash, mark a whole folder read, move EVERY message in a folder to Trash (trashAll), or delete EVERY message in Trash forever (deleteAll). This is the owner's Gmail Professional Inbox — completely separate from Private Chat (in-app messages) and from email campaigns. NEVER use this tool for Private Chat, and never use send_private_chat_message/read_private_chat for a mailbox request. This NEVER executes immediately: it only prepares a mailbox approval card showing the exact Gmail folder, action and message count. The owner must tap Approve & Execute before anything changes in Gmail. Use only when the owner clearly asks to trash/delete/move/mark/restore/empty/clear email in a Gmail folder (Inbox/Sent/Drafts/Spam/All Mail/Trash). Require a specific folder and either specific Gmail message IDs or an explicit whole-folder request (emptyTrash/markAllRead/trashAll/deleteAll). Whole-folder moves can hold 11,000+ messages: they run in safe server batches after approval and the card must state the whole-folder scope plainly. For a sender, subject, recipient or keyword target, use mailbox_search_action to search the actual Gmail folder and prepare the exact results for approval; do not tell the owner to select those messages manually. Use current mailboxContext selection when the owner has already selected messages. Do not claim unrestricted browse/list-all access or invent message IDs.",
                 parameters: {
                   type: "OBJECT",
                   properties: {
@@ -952,6 +952,10 @@ do not invent it.
                   },
                   required: ["action", "folder", "query"]
                 }
+              }, {
+                name: "read_inbox_cleanup_status",
+                description: "Inspect the signed-in owner's Inbox Cleanup configuration and real worker activity. Report selected Gmail profiles, credential verification state, monitoring schedule, Background Worker status and latest read-only checks/errors. This is a read-only diagnostic: it does not move, delete, mark, or reply to any Gmail messages.",
+                parameters: { type: "OBJECT", properties: {}, required: [] }
               }, {
                 name: "read_private_chat",
                 description: "Read the user's own in-app Private Chat messages (inside this app, to a named person) only when explicitly asked about Private Chat. NEVER use for Gmail mailbox email (Inbox/Trash/Sent folders) — that is mailbox_action. If contact_name is omitted, summarize latest Private Chat messages across connected conversations.",
@@ -1329,7 +1333,7 @@ do not invent it.
       }
       const serverHandledFeatureCalls = new Set([
         "list_dynamic_features", "create_dynamic_feature", "open_dynamic_feature",
-        "create_personal_destination", "open_personal_destination",
+        "create_personal_destination", "open_personal_destination", "read_inbox_cleanup_status",
       ]);
       const hasServerHandledFeatureCall = parts.some(part =>
         Boolean(part.functionCall?.name && serverHandledFeatureCalls.has(part.functionCall.name))
@@ -1378,6 +1382,19 @@ do not invent it.
           }));
         }
       }
+      // Never tell the owner an approval card exists unless this turn
+      // actually produced a valid mailbox approval marker. This prevents
+      // model-generated prose from referring to an invisible/nonexistent button.
+      const hasPreparedMailboxApproval = collectedMarkers.some(m =>
+        m.includes("REX_MAILBOX_APPROVAL") || m.includes("REX_MAILBOX_SEARCH_APPROVAL")
+      );
+      const claimsInvisibleMailboxCard = /(?:approval card|approve\s*&\s*execute|tap\s+approve|card\s+(?:is|should be)\s+(?:right )?above)/i.test(reply);
+      if (!hasPreparedMailboxApproval && claimsInvisibleMailboxCard) {
+        // Truthfulness guard (fact only, Rex's words preserved): never leave
+        // the owner believing an invisible button exists. Append the fact;
+        // do not replace Rex's reasoning with controller prose.
+        reply = (reply ? reply.trim() + "\n\n" : "") + "Note: no approval button was actually prepared in that reply, so there is nothing to tap yet and no messages have been changed.";
+      }
       if (collectedMarkers.length && !hasServerHandledFeatureCall) {
         const prose = sanitizeAssistantReply(reply);
         return (prose ? prose + "\n\n" : "") + collectedMarkers.join("\n");
@@ -1387,7 +1404,7 @@ do not invent it.
       // alongside all server-side results instead of returning after the first tool.
       const serverFeatureNames = new Set([
         "list_dynamic_features", "create_dynamic_feature", "open_dynamic_feature",
-        "create_personal_destination", "open_personal_destination",
+        "create_personal_destination", "open_personal_destination", "read_inbox_cleanup_status",
       ]);
       const serverFeatureCalls = parts.filter(part =>
         Boolean(part.functionCall?.name && serverFeatureNames.has(part.functionCall.name))
@@ -1400,6 +1417,59 @@ do not invent it.
           const call = part.functionCall;
           if (!call?.name) continue;
           const args = call.args ?? {};
+          if (call.name === "read_inbox_cleanup_status") {
+            const { data: cleanupRows, error: cleanupError } = await db.from("inbox_cleanup_profiles")
+              .select("gmail_profile_id,enabled,app_password_ciphertext,connection_status,last_checked_at,last_error,checks_today,checks_date,active_days,start_hour,end_hour,timezone,daily_start,daily_increase,daily_maximum")
+              .eq("user_id", rexWorkspace.userId)
+              .order("updated_at", { ascending: false })
+              .limit(75);
+            if (cleanupError) {
+              notes.push("I couldn't read Inbox Cleanup settings from the account database. No mailbox messages were changed.");
+              continue;
+            }
+            const rows = cleanupRows ?? [];
+            const profileIds = rows.map((row: any) => String(row.gmail_profile_id));
+            const { data: gmailRows } = profileIds.length
+              ? await db.from("gmail_profiles").select("id,account_email").eq("user_id", rexWorkspace.userId).in("id", profileIds)
+              : { data: [] };
+            const emailById = new Map((gmailRows ?? []).map((row: any) => [String(row.id), String(row.account_email ?? "")]));
+            const { data: workerSetting } = await db.from("workspace_worker_settings").select("enabled").eq("user_id", rexWorkspace.userId).maybeSingle();
+            const { data: recentEvents } = await db.from("workspace_worker_events")
+              .select("event_type,message,created_at,metadata")
+              .eq("user_id", rexWorkspace.userId)
+              .in("event_type", ["inbox_cleanup_check", "inbox_cleanup_error"])
+              .order("created_at", { ascending: false })
+              .limit(8);
+            const profiles = rows.map((row: any) => ({
+              email: emailById.get(String(row.gmail_profile_id)) || "Gmail profile " + String(row.gmail_profile_id).slice(0, 8),
+              enabled: Boolean(row.enabled),
+              credential: row.app_password_ciphertext ? String(row.connection_status ?? "unknown") : "not configured",
+              lastCheckedAt: row.last_checked_at ?? null,
+              lastError: row.last_error ?? null,
+              checksToday: Number(row.checks_today ?? 0),
+              checksDate: row.checks_date ?? null,
+              schedule: {
+                activeDays: row.active_days ?? [1,2,3,4,5],
+                startHour: Number(row.start_hour ?? 9),
+                endHour: Number(row.end_hour ?? 17),
+                timezone: String(row.timezone ?? "UTC"),
+                dailyStart: Number(row.daily_start ?? 3),
+                dailyIncrease: Number(row.daily_increase ?? 2),
+                dailyMaximum: Number(row.daily_maximum ?? 25),
+              },
+            }));
+            notes.push(
+              "Inbox Cleanup status (read-only inspection):\n" +
+              "Mode enabled on at least one profile: " + (profiles.some((profile: any) => profile.enabled) ? "yes" : "no") + "\n" +
+              "Background Worker enabled: " + (workerSetting?.enabled ? "yes" : "no") + "\n" +
+              "Configured Gmail profiles: " + profiles.length + "\n" +
+              (profiles.length ? profiles.map((profile: any) => "• " + profile.email + " — mode " + (profile.enabled ? "ON" : "OFF") + "; credential " + profile.credential + "; checks today " + profile.checksToday + "; last check " + (profile.lastCheckedAt ?? "not checked") + (profile.lastError ? "; last error: " + String(profile.lastError).slice(0, 180) : "")).join("\n") : "No Inbox Cleanup profiles are configured.") +
+              "\nRecent worker events:\n" +
+              ((recentEvents ?? []).length ? (recentEvents ?? []).map((event: any) => "• " + event.event_type + " — " + event.message + " (" + event.created_at + ")").join("\n") : "No Inbox Cleanup worker events recorded.") +
+              "\nImportant: the currently implemented worker checks connection and folder counts only. It does not automatically clean folders, move Spam messages, or send replies."
+            );
+            continue;
+          }
           if (call.name === "list_dynamic_features") {
             const list = rexWorkspace.dynamicFeatures;
             notes.push(list.length
