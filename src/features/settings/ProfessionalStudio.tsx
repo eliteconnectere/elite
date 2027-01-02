@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Archive, Inbox, Mail, MailOpen, RefreshCw, Search, Send, ShieldAlert, Trash2, AlertTriangle, Reply, X } from "lucide-react";
 import type { GmailProfile } from "@/lib/gmail.functions";
+import type { NotificationKind } from "@/features/settings/settings";
 import { getProfessionalMessage, listProfessionalMessages, replyProfessionalMessage, updateProfessionalMessages } from "@/lib/professional-mailbox.functions";
 
 type Folder = "Inbox" | "Sent" | "Drafts" | "Spam" | "All Mail" | "Trash";
@@ -50,9 +51,10 @@ export type MailboxRexContext = {
   updatedAt: number;
 };
 
-export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }: {
+export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, onNotify }: {
   profiles: GmailProfile[];
   onBack: () => void;
+  onNotify?: (message: string, kind: NotificationKind) => void;
   // Publishes the live folder + selection so Rex can prepare a mailbox
   // approval card for exactly what the owner selected here. Read-only:
   // Rex still cannot move/delete anything until the owner taps Approve.
@@ -86,6 +88,9 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
   // stale rows from a closure.
   const messagesRef = useRef<MailRow[]>([]);
   const inFlightRef = useRef(new Set<string>());
+  // Remember known Inbox message IDs per connected Gmail account so background
+  // refreshes notify only for genuinely new arrivals, not the initial mailbox load.
+  const knownIncomingIdsRef = useRef(new Map<string, Set<string>>());
 
   const activeProfile = useMemo(() => profiles.find((profile) => profile.id === profileId), [profiles, profileId]);
   const [messages, setMessages] = useState<MailRow[]>([]);
@@ -122,6 +127,9 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
     if (!append && !force && cached && Date.now() - cached.savedAt < MEMORY_FRESH_MS) {
       setMessages(cached.messages);
       messagesRef.current = cached.messages;
+      if (folder === "Inbox" && !query && !knownIncomingIdsRef.current.has(profileId)) {
+        knownIncomingIdsRef.current.set(profileId, new Set(cached.messages.map((message) => message.id)));
+      }
       setMailboxStats({ total: cached.total, unread: cached.unread, loaded: cached.loaded, searchActive: cached.searchActive });
       setHasMore(cached.hasMore);
       setNextOffset(cached.nextOffset);
@@ -142,6 +150,18 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
       const result = await listProfessionalMessages({ data: { profileId, folder, query, offset } });
       // Ignore late responses from a folder/account/search that is no longer active.
       if (requestSequence !== requestSequenceRef.current) return;
+      if (!append && folder === "Inbox" && !query) {
+        const known = knownIncomingIdsRef.current.get(profileId);
+        if (known) {
+          const arrivals = result.messages.filter((message) => !known.has(message.id));
+          for (const message of result.messages) known.add(message.id);
+          if (arrivals.length > 0) {
+            onNotify?.(`Professional Inbox: ${arrivals.length} new email${arrivals.length === 1 ? "" : "s"} received in ${activeProfile?.email ?? "your connected Gmail account"}.`, "professionalInboxIncoming");
+          }
+        } else {
+          knownIncomingIdsRef.current.set(profileId, new Set(result.messages.map((message) => message.id)));
+        }
+      }
       const base = append ? messagesRef.current : [];
       // A fresh first-page response is authoritative: do not re-append cached
       // rows that Gmail has since moved, deleted, or removed from this folder.
@@ -257,6 +277,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
     try {
       await replyProfessionalMessage({ data: { profileId, folder, messageId: selected.id, body: reply } });
       setNotice("Reply sent successfully.");
+      onNotify?.(`Professional Inbox: your reply was sent from ${activeProfile?.email ?? "your connected Gmail account"}.`, "professionalInboxReplySent");
       setReply("");
       setSelected(null);
       setRefreshKey((value) => value + 1);
