@@ -129,7 +129,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
       setMessages(cached.messages);
       messagesRef.current = cached.messages;
       if (folder === "Inbox" && !query && !knownIncomingIdsRef.current.has(profileId)) {
-        knownIncomingIdsRef.current.set(profileId, new Set(cached.messages.map((message) => message.id)));
+        knownIncomingIdsRef.current.set(profileId, new Set(cached.messages.map((message) => `${message.profileId}:${message.id}`)));
       }
       setMailboxStats({ total: cached.total, unread: cached.unread, loaded: cached.loaded, searchActive: cached.searchActive });
       setHasMore(cached.hasMore);
@@ -157,13 +157,13 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
       if (!append && folder === "Inbox" && !query) {
         const known = knownIncomingIdsRef.current.get(profileId);
         if (known) {
-          const arrivals = result.messages.filter((message) => !known.has(message.id));
-          for (const message of result.messages) known.add(message.id);
+          const arrivals = result.messages.filter((message) => !known.has(`${message.profileId}:${message.id}`));
+          for (const message of result.messages) known.add(`${message.profileId}:${message.id}`);
           if (arrivals.length > 0) {
             onNotify?.(`Professional Inbox: ${arrivals.length} new email${arrivals.length === 1 ? "" : "s"} received in ${activeProfile?.email ?? "your connected Gmail account"}.`, "professionalInboxIncoming");
           }
         } else {
-          knownIncomingIdsRef.current.set(profileId, new Set(result.messages.map((message) => message.id)));
+          knownIncomingIdsRef.current.set(profileId, new Set(result.messages.map((message) => `${message.profileId}:${message.id}`)));
         }
       }
       const base = append ? messagesRef.current : [];
@@ -171,7 +171,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
       // rows that Gmail has since moved, deleted, or removed from this folder.
       // Cached rows remain visible while this background refresh is in flight.
       const merged = append
-        ? [...base, ...result.messages.filter((item) => !base.some((existing) => existing.id === item.id))]
+        ? [...base, ...result.messages.filter((item) => !base.some((existing) => existing.profileId === item.profileId && existing.id === item.id))]
         : result.messages;
       setMessages(merged);
       messagesRef.current = merged;
