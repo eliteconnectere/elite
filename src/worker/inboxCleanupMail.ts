@@ -330,17 +330,17 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
 export async function fetchProfessionalMessage(email: string, appPassword: string, label: string, gmailMessageId: string) {
   const socket = await openTls("imap.gmail.com", 993);
   try {
-    await waitFor(socket, (value) => /^\\* OK/m.test(value));
+    await waitFor(socket, (value) => /^\* OK/m.test(value));
     await imapCommand(socket, "D001", `LOGIN ${quote(email)} ${quote(appPassword)}`);
     const listing = await imapCommand(socket, "D002", 'LIST "" "*"');
-    const folders = listing.split(/\\r?\\n/).map((line) => line.match(/"((?:[^"\\\\]|\\\\.)*)"\\s*$/)?.[1]?.replace(/\\\\([\\\\"])/g, "$1")).filter((value): value is string => Boolean(value));
+    const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
     const folder = resolveMailboxFolder(label, listing, folders);
     await imapCommand(socket, "D003", `SELECT ${quote(folder)}`);
     const matches = parseSearchUids(await imapCommand(socket, "D004", `UID SEARCH X-GM-MSGID ${gmailMessageId}`));
     const uid = matches[0];
     if (!uid) throw new Error("This message is no longer in the selected Gmail folder. Refresh the folder and try again.");
     const response = await imapCommandBytes(socket, "D005", `UID FETCH ${uid} (UID X-GM-MSGID FLAGS BODY.PEEK[])`);
-    await imapCommand(socket, "D006", `UID STORE ${uid} +FLAGS.SILENT (\\\\Seen)`).catch(() => "");
+    await imapCommand(socket, "D006", `UID STORE ${uid} +FLAGS.SILENT (\\Seen)`).catch(() => "");
     await imapCommand(socket, "D099", "LOGOUT").catch(() => "");
     return parseFetched(uid, folder, response);
   } finally { socket.end(); }
@@ -356,17 +356,17 @@ export async function updateProfessionalMailboxMessages(
 ) {
   const socket = await openTls("imap.gmail.com", 993);
   try {
-    await waitFor(socket, (value) => /^\\* OK/m.test(value));
+    await waitFor(socket, (value) => /^\* OK/m.test(value));
     await imapCommand(socket, "M001", "LOGIN " + quote(email) + " " + quote(appPassword));
     const listing = await imapCommand(socket, "M002", 'LIST "" "*"');
-    const folders = listing.split(/\\r?\\n/).map((line) => line.match(/"((?:[^"\\\\]|\\\\.)*)"\\s*$/)?.[1]?.replace(/\\\\([\\\\"])/g, "$1")).filter((value): value is string => Boolean(value));
+    const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
     const sourceLabel = action === "restore" || action === "delete" || action === "emptyTrash" ? "Trash" : label;
     const sourceFolder = resolveMailboxFolder(sourceLabel, listing, folders);
     const trashFolder = resolveMailboxFolder("Trash", listing, folders);
     await imapCommand(socket, "M003", "SELECT " + quote(sourceFolder));
 
     let targets: number[] = [];
-    let stableIds = [...new Set(gmailMessageIds.filter((id) => /^\\d{1,30}$/.test(id)))];
+    let stableIds = [...new Set(gmailMessageIds.filter((id) => /^\d{1,30}$/.test(id)))];
     if (action === "emptyTrash" || action === "markAllRead") {
       const found = await imapCommand(socket, "M004", "UID SEARCH ALL");
       targets = parseSearchUids(found);
@@ -384,22 +384,22 @@ export async function updateProfessionalMailboxMessages(
     const set = uidSet(targets);
     if (targets.length) {
       if (action === "markAllRead" || action === "read") {
-        await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\\\Seen)");
+        await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Seen)");
       } else if (action === "unread") {
-        await imapCommand(socket, "M005", "UID STORE " + set + " -FLAGS.SILENT (\\\\Seen)");
+        await imapCommand(socket, "M005", "UID STORE " + set + " -FLAGS.SILENT (\\Seen)");
       } else if (action === "trash") {
-        await imapCommand(socket, "M005", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\\\Trash)");
-        await imapCommand(socket, "M006", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\\\Inbox)");
+        await imapCommand(socket, "M005", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\Trash)");
+        await imapCommand(socket, "M006", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\Inbox)");
       } else if (action === "restore") {
-        await imapCommand(socket, "M005", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\\\Trash)");
-        await imapCommand(socket, "M006", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\\\Inbox)");
+        await imapCommand(socket, "M005", "UID STORE " + set + " -X-GM-LABELS.SILENT (\\Trash)");
+        await imapCommand(socket, "M006", "UID STORE " + set + " +X-GM-LABELS.SILENT (\\Inbox)");
       } else if (action === "delete" || action === "emptyTrash") {
         const capabilities = await imapCommand(socket, "M007", "CAPABILITY");
-        const capabilityLine = capabilities.split(/\\r?\\n/).find((line) => /^\\* CAPABILITY/i.test(line)) ?? "";
-        if (!/\\bUIDPLUS\\b/i.test(capabilityLine)) {
+        const capabilityLine = capabilities.split(/\r?\n/).find((line) => /^\* CAPABILITY/i.test(line)) ?? "";
+        if (!/\bUIDPLUS\b/i.test(capabilityLine)) {
           throw new Error("Gmail's IMAP connection does not advertise UIDPLUS. Permanent deletion was stopped because EXPUNGE could also remove other messages marked for deletion. Trash and Restore can still work; permanent deletion needs the Gmail API permission.");
         }
-        await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\\\Deleted)");
+        await imapCommand(socket, "M005", "UID STORE " + set + " +FLAGS.SILENT (\\Deleted)");
         await imapCommand(socket, "M006", "UID EXPUNGE " + set);
       }
     }
