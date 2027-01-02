@@ -323,7 +323,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
         setActionProgress({ label: action === "emptyTrash" || action === "deleteAll" ? "Permanently deleting messages from Trash" : "Moving messages to Trash", percent: null, done: 0, total: mailboxStats.total });
         setNotice("Moving the whole folder in batches — this can take a few minutes for thousands of messages. Keep this screen open…");
         const result = await updateProfessionalMessages({ data: { profileId, folder, messageIds: [], action } }) as { updated?: number; remaining?: number; verified?: boolean };
-        setActionProgress({ label: result.verified ? "Gmail confirmed the whole-folder action" : "Gmail batch paused — partial progress saved", percent: 100, done: result.updated ?? 0, total: mailboxStats.total });
+        setActionProgress({ label: result.verified ? "Gmail confirmed the whole-folder action" : "Gmail batch paused — partial progress saved", percent: result.verified ? 100 : (mailboxStats.total > 0 ? Math.min(99, Math.round(((result.updated ?? 0) / mailboxStats.total) * 100)) : null), done: result.updated ?? 0, total: mailboxStats.total });
         if (result.verified) {
           applyInstantly([]);
           setNotice(action === "trashAll"
@@ -427,7 +427,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }:
                 {actionProgress.percent === null ? <span className="text-ink-soft">Working…</span> : <span className="tabular-nums">{actionProgress.percent}%</span>}
               </div>
               <div className="h-2.5 overflow-hidden rounded-full bg-white" role="progressbar" aria-label="Gmail message operation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={actionProgress.percent ?? undefined}>
-                <div className={actionProgress.percent === null ? "h-full w-1/3 rounded-full bg-brand animate-[progress-indeterminate_1.2s_ease-in-out_infinite]" : "h-full rounded-full bg-brand transition-[width] duration-300 ease-out"} style={actionProgress.percent === null ? undefined : { width: actionProgress.percent + "%" }} />
+                <div className={actionProgress.percent === null ? "h-full w-1/3 rounded-full bg-brand animate-pulse" : "h-full rounded-full bg-brand transition-[width] duration-300 ease-out"} style={actionProgress.percent === null ? undefined : { width: actionProgress.percent + "%" }} />
               </div>
               {actionProgress.total > 0 && <p className="mt-1.5 text-[10px] text-ink-soft">{actionProgress.done.toLocaleString()} of {actionProgress.total.toLocaleString()} confirmed</p>}
             </div>
