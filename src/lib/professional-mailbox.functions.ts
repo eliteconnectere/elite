@@ -48,23 +48,44 @@ export const listProfessionalMessages = createServerFn({ method: "POST" })
     return { profileId, folder: folder as Folder, query: String(input?.query ?? "").trim().slice(0, 180), offset };
   })
   .handler(async ({ data, context }) => {
-    const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
     const { fetchProfessionalMailbox } = await import("@/worker/inboxCleanupMail");
-    const result = await fetchProfessionalMailbox(profile.account_email, appPassword, data.folder, data.query, data.offset, 100);
+    const profileRows = data.profileId === "__all__"
+      ? await listProfileRows(context.userId, "google_mail")
+      : [await getProfileRow(context.userId, "google_mail", data.profileId)].filter(Boolean) as NonNullable<Awaited<ReturnType<typeof getProfileRow>>>[];
+    if (profileRows.length === 0) throw new Error("No connected Gmail accounts were found.");
+    const settled = await Promise.all(profileRows.map(async (profile) => {
+      try {
+        const { appPassword } = await mailboxContext(context.userId, profile.id);
+        const result = await fetchProfessionalMailbox(profile.account_email, appPassword, data.folder, data.query, data.offset, 100);
+        return {
+          account: profile.account_email, profileId: profile.id, result,
+          messages: result.messages.map((message) => ({
+            id: message.gmailMessageId, threadId: message.gmailMessageId, profileId: profile.id, accountEmail: profile.account_email,
+            from: message.from, subject: message.subject, date: message.date, snippet: message.snippet,
+            unread: message.unread, isBounce: message.isBounce,
+          })),
+        };
+      } catch (error) {
+        return { account: profile.account_email, profileId: profile.id, error: error instanceof Error ? error.message : "Mailbox unavailable.", result: null, messages: [] };
+      }
+    }));
+    const available = settled.filter((item) => item.result);
+    if (available.length === 0) {
+      const firstError = settled.find((item) => item.error)?.error;
+      throw new Error(firstError || "No connected Gmail inbox has a saved mailbox password. Add a Google App Password in Inbox Cleanup for each account you want to read.");
+    }
+    const messages = available.flatMap((item) => item.messages).sort((a, b) => {
+      const ta = Date.parse(a.date) || 0; const tb = Date.parse(b.date) || 0;
+      return tb - ta;
+    });
+    const total = available.reduce((sum, item) => sum + (item.result?.total ?? 0), 0);
+    const unread = available.reduce((sum, item) => sum + (item.result?.unread ?? 0), 0);
     return {
-      account: profile.account_email,
-      total: result.total,
-      unread: result.unread,
-      loaded: result.loaded,
-      searchActive: result.searchActive,
-      hasMore: result.hasMore,
-      nextOffset: result.nextOffset,
-      messages: result.messages.map((message) => ({
-        id: message.gmailMessageId, threadId: message.gmailMessageId, from: message.from,
-        subject: message.subject, date: message.date, snippet: message.snippet,
-        unread: message.unread,
-        isBounce: message.isBounce,
-      })),
+      account: data.profileId === "__all__" ? "All Inboxes" : available[0]?.account,
+      total, unread, loaded: messages.length, searchActive: Boolean(data.query),
+      hasMore: available.some((item) => item.result?.hasMore), nextOffset: data.offset + 100,
+      skippedAccounts: settled.filter((item) => !item.result).map((item) => ({ email: item.account, reason: item.error })),
+      messages,
     };
   });
 
