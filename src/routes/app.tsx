@@ -113,6 +113,9 @@ import {
   readAutoResumePreference,
   writeAutoResumePreference,
   clearWorkspaceStorage,
+  clearValidatedMarker,
+  readValidatedMarker,
+  writeValidatedMarker,
   findPausedCampaign,
   loadWorkspace,
   readOnboarding,
@@ -1645,8 +1648,17 @@ function Workspace() {
         if (snapshot.workspaceCampaignId) persistentWorkspaceCampaignIdRef.current = snapshot.workspaceCampaignId;
         if (typeof snapshot.raw === "string") setRaw(snapshot.raw);
         if (snapshot.recipients) setRecipients(snapshot.recipients.map((r) => ((r.status as string) === "invalid" ? { ...r, status: "risky" as const } : r)));
-        if (typeof snapshot.validated === "boolean") setValidated(snapshot.validated);
-        if (typeof snapshot.editing === "boolean") setEditing(snapshot.editing);
+        // A validated list must never ask to validate again after refresh.
+        // The small marker (written the moment validation finished) wins over
+        // a stale/missing flag in the big snapshot; only Reset Workspace,
+        // a fresh list, or erasure clears the marker.
+        const validatedMarker = readValidatedMarker(uid);
+        const restoredRecipients = Array.isArray(snapshot.recipients) ? snapshot.recipients : [];
+        const markerProvesValidated = Boolean(validatedMarker && validatedMarker.count > 0 && restoredRecipients.length > 0);
+        if (typeof snapshot.validated === "boolean") setValidated(snapshot.validated || markerProvesValidated);
+        else if (markerProvesValidated) setValidated(true);
+        if (typeof snapshot.editing === "boolean") setEditing(markerProvesValidated ? false : snapshot.editing);
+        else if (markerProvesValidated) setEditing(false);
         if (snapshot.tab) setTab((snapshot.tab === "invalid" ? "risky" : snapshot.tab) as Status);
         // Rotation is opt-in. Ignore the old default-on snapshot unless the user explicitly enabled it.
         const rotationOptIn = localStorage.getItem(twoWayRotationPreferenceKey(uid)) === "1";
@@ -1658,8 +1670,25 @@ function Workspace() {
         if (snapshot.tplE) setTplE(snapshot.tplE);
         setTemplateCount(Math.min(5, Math.max(2, Number(snapshot.templateCount) || 2)));
         if (Array.isArray(snapshot.generated)) {
-          generatedRef.current = snapshot.generated;
-          setGenerated(snapshot.generated);
+          // Slim quota saves drop per-row subject/body (the queue is rebuilt
+          // from the saved templates) so the validated list itself fits on
+          // the device. Rebuild those rows here instead of showing an empty
+          // queue for an already-validated list.
+          const queueRowsStripped = snapshot.generated.length > 0 && snapshot.generated.every((row) => !String(row.body ?? "").trim());
+          const restoredQueueRows = queueRowsStripped && restoredRecipients.length > 0
+            ? snapshot.generated.map((row, index) => {
+                const recipient = restoredRecipients[index] ?? restoredRecipients.find((r) => r.email.toLowerCase() === row.email.toLowerCase());
+                const tpl = [snapshot.tplA, snapshot.tplB, snapshot.tplC, snapshot.tplD, snapshot.tplE].find(Boolean) ?? { subject: "", body: "" };
+                const source: Recipient = recipient ?? { name: row.name, company: row.company, email: row.email, website: row.website ?? "", status: "valid", reason: "" };
+                return {
+                  ...row,
+                  subject: row.subject ?? fill(tpl.subject, source),
+                  body: row.body ?? fill(tpl.body, source),
+                };
+              })
+            : snapshot.generated;
+          generatedRef.current = restoredQueueRows;
+          setGenerated(restoredQueueRows);
         }
         if (snapshot.campaignHistory) setCampaignHistory(snapshot.campaignHistory.slice(0, 5));
         const restoredRuns = Array.isArray(snapshot.campaignRuns) ? snapshot.campaignRuns.slice(0, 5) : [];
@@ -2398,6 +2427,10 @@ function Workspace() {
   }));
   setRecipients(list);
     setValidated(list.length > 0);
+    // Save the validated marker immediately (not via the 300ms debounced
+    // snapshot): refresh or iOS killing the page right after validation
+    // must still reopen on this validated list, never ask to validate again.
+    if (list.length > 0) writeValidatedMarker(uid, list.length);
     setEditing(false);
     setTab("valid");
     // Exact prior deliveries were pre-marked before the execution queue is built.
@@ -2472,6 +2505,7 @@ function Workspace() {
       ...sentRecipientEmailsRef.current,
     ]);
     const sentCount = list.filter((e) => alreadySent.has(e.trim().toLowerCase())).length;
+    clearValidatedMarker(uid);
     setRaw(list.join("\n"));
     setRecipients([]);
     setValidated(false);
@@ -2523,6 +2557,10 @@ function Workspace() {
     setWorkerDriven(false);
     workerDrivenRef.current = false;
     finishCampaignRun("stopped");
+    // Deliberate Reset is the ONLY normal action that clears validation.
+    // Remove the marker first so the persist effect's save of the emptied
+    // workspace is not blocked by the restore-safety guard.
+    clearValidatedMarker(uid);
     setRecipients([]);
     setRaw("");
     setValidated(false);
@@ -3259,6 +3297,7 @@ function removeCategory(kind: "duplicate" | "risky") {
     }
     try { (window as any).__ecLastImportError = ""; } catch {}
     rexImportRawRef.current = rawFile;
+    clearValidatedMarker(uid);
     setRecipients(imported);
     setRaw(rawFile);
     setValidated(false);
@@ -3294,6 +3333,7 @@ function removeCategory(kind: "duplicate" | "risky") {
       setRecipients(sourceRecipients);
       setGenerated(sourceRows);
       setValidated(true);
+      writeValidatedMarker(uid, sourceRecipients.length);
       setEditing(false);
       setTab("valid");
       setGenTab("all");
@@ -5298,6 +5338,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                           <button
                             key={s.savedAt}
                             onClick={() => {
+                              clearValidatedMarker(uid);
                               setRaw(s.emails);
                               setRecipients([]);
                               setValidated(false);
@@ -6001,6 +6042,7 @@ function removeCategory(kind: "duplicate" | "risky") {
                           <button
                             key={s.savedAt}
                             onClick={() => {
+                              clearValidatedMarker(uid);
                               setRaw(s.emails);
                               setRecipients([]);
                               setValidated(false);
@@ -9004,6 +9046,7 @@ onExecuteCurrentCampaign={async () => {
             setGenerated(nextGen);
             generatedRef.current = nextGen;
             setValidated(true);
+            writeValidatedMarker(uid, quarantineVault.length);
             setFrom(1);
             setTo(quarantineVault.length);
             setTab("risky");

@@ -118,6 +118,52 @@ export type WorkspaceSnapshot = {
 /** Each Master Login account has its own workspace snapshot. */
 const wsKey = (uid: string) => `${WORKSPACE_KEY}:${uid}`;
 
+const VALIDATED_MARKER_KEY = "ec.validated.v1";
+
+/**
+ * Tiny validated-list marker, stored separately from the big workspace
+ * snapshot. The snapshot can fail to save on iPhone when a large list plus
+ * generated message bodies exceed the localStorage quota, and a background
+ * save can also race the restore. This small marker is written the moment
+ * validation finishes, so refresh/reopen always knows the list was already
+ * validated. It is cleared ONLY by deliberate actions: Reset Workspace,
+ * loading a fresh unvalidated list (import / Smart Fill / saved-list pick),
+ * or full data erasure. Refresh never clears it.
+ */
+export function readValidatedMarker(uid: string): { validated: boolean; count: number; at: number } | null {
+  if (typeof window === "undefined" || !uid) return null;
+  try {
+    const raw = window.localStorage.getItem(`${VALIDATED_MARKER_KEY}:${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { validated?: unknown; count?: unknown; at?: unknown };
+    if (parsed.validated !== true || typeof parsed.count !== "number" || parsed.count <= 0) return null;
+    return { validated: true, count: parsed.count, at: typeof parsed.at === "number" ? parsed.at : 0 };
+  } catch {
+    return null;
+  }
+}
+
+export function writeValidatedMarker(uid: string | null, count: number): void {
+  if (typeof window === "undefined" || !uid || count <= 0) return;
+  try {
+    window.localStorage.setItem(
+      `${VALIDATED_MARKER_KEY}:${uid}`,
+      JSON.stringify({ validated: true, count, at: Date.now() }),
+    );
+  } catch {
+    /* marker is tiny; if storage is unavailable the snapshot guard still applies */
+  }
+}
+
+export function clearValidatedMarker(uid: string | null): void {
+  if (typeof window === "undefined" || !uid) return;
+  try {
+    window.localStorage.removeItem(`${VALIDATED_MARKER_KEY}:${uid}`);
+  } catch {
+    /* nothing to do */
+  }
+}
+
 export function loadWorkspace(uid: string): Partial<WorkspaceSnapshot> | null {
   if (typeof window === "undefined") return null;
   try {
@@ -151,6 +197,10 @@ export function saveWorkspace(snapshot: WorkspaceSnapshot, uid: string) {
     // when storage already holds a validated list with recipients.
     const hasUsableList = snapshot.recipients.length > 0 || snapshot.generated.length > 0 || snapshot.raw.trim().length > 0;
     if (!hasUsableList && !snapshot.validated) {
+      // Never overwrite a validated list with an empty unvalidated save.
+      // Deliberate clears (Reset Workspace / fresh list / erasure) remove the
+      // marker synchronously first, so they are never blocked by this guard.
+      if (readValidatedMarker(uid)) return;
       const existingRaw = window.localStorage.getItem(wsKey(uid));
       if (existingRaw) {
         try {
@@ -160,7 +210,29 @@ export function saveWorkspace(snapshot: WorkspaceSnapshot, uid: string) {
         } catch { /* corrupted existing snapshot: allow the new save */ }
       }
     }
-    window.localStorage.setItem(wsKey(uid), JSON.stringify(snapshot));
+    try {
+      window.localStorage.setItem(wsKey(uid), JSON.stringify(snapshot));
+    } catch {
+      // Quota fallback: a validated list of thousands plus a full message
+      // body per recipient can exceed the iPhone localStorage limit, which
+      // previously meant the validated state was silently never saved.
+      // Retry slim: drop per-row bodies/subjects and website insights (the
+      // queue is rebuilt from the saved templates), then drop the queue
+      // entirely as a last resort so recipients + validated still persist.
+      const slimGenerated = snapshot.generated.map(({ body: _b, subject: _s, websiteInsights: _w, ...rest }) => ({ ...rest, subject: "", body: "" }));
+      const slimRecipients = snapshot.recipients.map(({ websiteInsights: _w, ...rest }) => rest);
+      const slim: WorkspaceSnapshot = {
+        ...snapshot,
+        raw: snapshot.recipients.length > 0 ? "" : snapshot.raw.slice(0, 200_000),
+        recipients: slimRecipients,
+        generated: slimGenerated,
+      };
+      try {
+        window.localStorage.setItem(wsKey(uid), JSON.stringify(slim));
+      } catch {
+        window.localStorage.setItem(wsKey(uid), JSON.stringify({ ...slim, generated: [] }));
+      }
+    }
   } catch {
     /* storage full or unavailable — the session keeps working in memory */
   }
@@ -169,6 +241,7 @@ export function saveWorkspace(snapshot: WorkspaceSnapshot, uid: string) {
 export function clearWorkspaceStorage(uid: string | null) {
   if (typeof window === "undefined" || !uid) return;
   window.localStorage.removeItem(wsKey(uid));
+  clearValidatedMarker(uid);
 }
 
 export function readOnboarding(): string | null {
