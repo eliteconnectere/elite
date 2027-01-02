@@ -102,7 +102,7 @@ export function InboxCleanupStudio({
 
             <section className="rounded-2xl border border-line bg-white p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div><h2 className="text-[14px] font-bold">Connected Gmail profiles</h2><p className="mt-1 text-[11px] text-ink-soft">Select a profile to reserve it and configure its Google App Password.</p></div>
+                <div><h2 className="text-[14px] font-bold">Connected Gmail profiles</h2><p className="mt-1 text-[11px] text-ink-soft">Select a Gmail account for Inbox Cleanup. Reserving or pausing it does not revoke Elite access or delete its saved password.</p></div>
                 <span className="rounded-full bg-soft px-2.5 py-1 text-[10px] font-semibold text-ink-soft">{profileIds.length} selected</span>
               </div>
               <div className="mt-3 grid gap-2 md:grid-cols-2">
@@ -112,12 +112,12 @@ export function InboxCleanupStudio({
                     <label key={profile.id} className={`flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors ${selected ? "border-brand/50 bg-brand-soft/40" : "border-line bg-white hover:bg-soft"}`}>
                       <input type="checkbox" checked={selected} onChange={() => onProfileIdsChange(selected ? profileIds.filter((id) => id !== profile.id) : [...profileIds, profile.id])} className="size-4 shrink-0 accent-brand" />
                       <span className="min-w-0 flex-1 break-all text-[12px] font-semibold text-ink">{profile.email}</span>
-                      {selected && <span className="shrink-0 rounded-full bg-brand/10 px-2 py-1 text-[9px] font-bold text-brand">Reserved</span>}
+                      {selected && <span className="shrink-0 rounded-full bg-brand/10 px-2 py-1 text-[9px] font-bold text-brand">Selected for cleanup</span>}
                     </label>
                   );
                 })}
               </div>
-              {enabled && profiles.filter((profile) => profileIds.includes(profile.id)).map((profile) => (
+              {profiles.filter((profile) => profileIds.includes(profile.id)).map((profile) => (
                 <InboxCleanupPasswordSetup key={profile.id} profileId={profile.id} email={profile.email} enabled={enabled} />
               ))}
             </section>
