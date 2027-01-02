@@ -257,7 +257,12 @@ function parseFetched(uid: number, folder: string, response: Buffer): Profession
     date: headers["date"] ?? "", messageId: headers["message-id"] ?? "",
     references: headers["references"] ?? "", body, snippet: body.replace(/\s+/g, " ").slice(0, 220),
     unread: !/\\Seen/i.test(flags),
-    isBounce: /mailer-daemon|postmaster|delivery status|multipart\/report/i.test(from + " " + subject + " " + (headers["content-type"] ?? "")),
+    // Conservative classification: a sender name alone is not enough. Prefer
+    // machine-readable delivery reports or delivery-failure language in the body.
+    isBounce: /multipart\/report|message\/delivery-status/i.test(headers["content-type"] ?? "")
+      || Boolean(headers["x-failed-recipients"])
+      || (/mailer-daemon|postmaster|mail delivery subsystem|undelivered mail returned to sender/i.test(from + " " + subject)
+        && /delivery status|delivery failure|undeliverable|could not be delivered|returned mail|recipient address rejected|diagnostic-code|final-recipient|status: [245]\.\d/i.test(subject + " " + body)),
   };
 }
 function folderFor(label: string, folders: string[]): string {
