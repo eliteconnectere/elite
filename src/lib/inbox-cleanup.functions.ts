@@ -23,32 +23,52 @@ export const syncInboxCleanupProfiles = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const db = supabaseAdmin as any;
     const selected = data.profileIds;
-    if (selected.length) {
-      const { data: owned, error: ownedError } = await db.from("gmail_profiles")
-        .select("id").eq("user_id", context.userId).eq("connector_id", "google_mail").in("id", selected);
-      if (ownedError) throw ownedError;
-      if ((owned ?? []).length !== selected.length) {
-        throw new Error("One or more selected Gmail profiles do not belong to this account.");
-      }
+    const { data: existing, error: existingError } = await db.from("inbox_cleanup_profiles")
+      .select("gmail_profile_id")
+      .eq("user_id", context.userId);
+    if (existingError) throw existingError;
+    const existingIds = new Set((existing ?? []).map((row: { gmail_profile_id: string }) => row.gmail_profile_id));
+    const now = new Date().toISOString();
+
+    // Update only non-secret settings on existing rows. Never upsert an existing
+    // row with omitted ciphertext fields: Postgres upsert can overwrite them
+    // with NULL/default values and silently destroy a previously saved password.
+    for (const gmail_profile_id of existingIds) {
+      const { error: updateError } = await db.from("inbox_cleanup_profiles")
+        .update({
+          enabled: data.enabled && selected.includes(gmail_profile_id),
+          active_days: data.schedule.activeDays,
+          start_hour: data.schedule.startHour,
+          end_hour: data.schedule.endHour,
+          daily_start: data.schedule.dailyStart,
+          daily_increase: data.schedule.dailyIncrease,
+          daily_maximum: data.schedule.dailyMaximum,
+          timezone: data.schedule.timezone,
+          updated_at: now,
+        })
+        .eq("user_id", context.userId)
+        .eq("gmail_profile_id", gmail_profile_id);
+      if (updateError) throw updateError;
     }
-    if (selected.length) {
-      const { data: existing, error: existingError } = await db.from("inbox_cleanup_profiles").select("gmail_profile_id").eq("user_id", context.userId);
-      if (existingError) throw existingError;
-      const staleIds = (existing ?? []).map((row: { gmail_profile_id: string }) => row.gmail_profile_id).filter((id: string) => !selected.includes(id));
-      if (staleIds.length) {
-        const { error: deleteError } = await db.from("inbox_cleanup_profiles").delete().eq("user_id", context.userId).in("gmail_profile_id", staleIds);
-        if (deleteError) throw deleteError;
-      }
-      const { error: upsertError } = await db.from("inbox_cleanup_profiles").upsert(selected.map((gmail_profile_id) => ({
-        user_id: context.userId, gmail_profile_id, enabled: data.enabled,
-        active_days: data.schedule.activeDays, start_hour: data.schedule.startHour, end_hour: data.schedule.endHour,
-        daily_start: data.schedule.dailyStart, daily_increase: data.schedule.dailyIncrease,
-        daily_maximum: data.schedule.dailyMaximum, timezone: data.schedule.timezone, updated_at: new Date().toISOString(),
-      })), { onConflict: "user_id,gmail_profile_id" });
-      if (upsertError) throw upsertError;
-    } else {
-      const { error: clearError } = await db.from("inbox_cleanup_profiles").delete().eq("user_id", context.userId);
-      if (clearError) throw clearError;
+
+    // Insert only genuinely new profile rows. Existing encrypted credentials
+    // and their verification status are never overwritten by settings sync.
+    const newIds = selected.filter((id) => !existingIds.has(id));
+    if (newIds.length) {
+      const { error: insertError } = await db.from("inbox_cleanup_profiles").insert(newIds.map((gmail_profile_id) => ({
+        user_id: context.userId,
+        gmail_profile_id,
+        enabled: data.enabled,
+        active_days: data.schedule.activeDays,
+        start_hour: data.schedule.startHour,
+        end_hour: data.schedule.endHour,
+        daily_start: data.schedule.dailyStart,
+        daily_increase: data.schedule.dailyIncrease,
+        daily_maximum: data.schedule.dailyMaximum,
+        timezone: data.schedule.timezone,
+        updated_at: now,
+      })));
+      if (insertError) throw insertError;
     }
     return { ok: true as const, lockedProfileIds: selected };
   });
