@@ -17,6 +17,11 @@ type MailboxCache = { savedAt: number; messages: MailRow[]; total: number; unrea
 function mailboxCacheKey(profileId: string, folder: Folder, query: string) {
   return "elite:mailbox:v2:" + profileId + ":" + folder + ":" + query.trim().toLowerCase();
 }
+// How long a remembered folder stays "fresh" before a background refresh.
+// Within this window switching folders is instant with no network call at
+// all; after it, the remembered copy shows instantly while Gmail refreshes
+// quietly in the background (the way Gmail itself behaves).
+const MEMORY_FRESH_MS = 5 * 60_000;
 function readMailboxCache(key: string): MailboxCache | null {
   try {
     const raw = window.localStorage.getItem(key);
@@ -52,15 +57,34 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   const [nextOffset, setNextOffset] = useState(0);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const requestSequenceRef = useRef(0);
+  // In-memory mailbox memory: every folder/search visited this session stays
+  // here, so switching back shows it instantly — no spinner, no reload from
+  // the beginning. Only the folder the user is looking at is ever fetched.
+  const memoryRef = useRef(new Map<string, MailboxCache>());
+  const activeKeyRef = useRef("");
+  // Latest rendered list, so background refreshes/appends never resurrect
+  // stale rows from a closure.
+  const messagesRef = useRef<MailRow[]>([]);
+  const inFlightRef = useRef(new Set<string>());
 
   const activeProfile = useMemo(() => profiles.find((profile) => profile.id === profileId), [profiles, profileId]);
   const [messages, setMessages] = useState<MailRow[]>([]);
   const [mailboxStats, setMailboxStats] = useState({ total: 0, unread: 0, loaded: 0, searchActive: false });
   const [loading, setLoading] = useState(false);
 
-  async function loadMessages(offset = 0, append = false) {
+  function remember(key: string, value: MailboxCache) {
+    memoryRef.current.set(key, value);
+    writeMailboxCache(key, value);
+  }
+
+  function recall(key: string): MailboxCache | null {
+    return memoryRef.current.get(key) ?? readMailboxCache(key);
+  }
+
+  async function loadMessages(offset = 0, append = false, force = false) {
     if (!profileId) {
       setMessages([]);
+      messagesRef.current = [];
       setMailboxStats({ total: 0, unread: 0, loaded: 0, searchActive: false });
       setHasMore(false);
       setNextOffset(0);
@@ -69,7 +93,22 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       return;
     }
     const cacheKey = mailboxCacheKey(profileId, folder, query);
-    const cached = readMailboxCache(cacheKey);
+    const flightKey = cacheKey + ":" + offset + ":" + (append ? "append" : "first");
+    if (inFlightRef.current.has(flightKey)) return; // never fetch twice at once
+    const cached = recall(cacheKey);
+    // Fresh remembered folder + not a manual refresh: show it instantly and
+    // skip the network entirely. This is what makes folder switching feel
+    // like Gmail instead of reloading from the beginning every time.
+    if (!append && !force && cached && Date.now() - cached.savedAt < MEMORY_FRESH_MS) {
+      setMessages(cached.messages);
+      messagesRef.current = cached.messages;
+      setMailboxStats({ total: cached.total, unread: cached.unread, loaded: cached.loaded, searchActive: cached.searchActive });
+      setHasMore(cached.hasMore);
+      setNextOffset(cached.nextOffset);
+      setLoading(false);
+      return;
+    }
+    inFlightRef.current.add(flightKey);
     const requestSequence = ++requestSequenceRef.current;
     if (append) setLoadingMore(true);
     else {
@@ -83,7 +122,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       const result = await listProfessionalMessages({ data: { profileId, folder, query, offset } });
       // Ignore late responses from a folder/account/search that is no longer active.
       if (requestSequence !== requestSequenceRef.current) return;
-      const base = append ? messages : [];
+      const base = append ? messagesRef.current : [];
       // A fresh first-page response is authoritative: do not re-append cached
       // rows that Gmail has since moved, deleted, or removed from this folder.
       // Cached rows remain visible while this background refresh is in flight.
@@ -91,6 +130,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
         ? [...base, ...result.messages.filter((item) => !base.some((existing) => existing.id === item.id))]
         : result.messages;
       setMessages(merged);
+      messagesRef.current = merged;
       const loaded = append ? Math.max(merged.length, offset + result.loaded) : result.loaded;
       const more = result.hasMore;
       const next = result.nextOffset;
@@ -98,13 +138,14 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       setMailboxStats(stats);
       setHasMore(more);
       setNextOffset(next);
-      writeMailboxCache(cacheKey, { savedAt: Date.now(), messages: merged, ...stats, hasMore: more, nextOffset: next });
+      remember(cacheKey, { savedAt: Date.now(), messages: merged, ...stats, hasMore: more, nextOffset: next });
     } catch (reason) {
       if (requestSequence !== requestSequenceRef.current) return;
       setError(reason instanceof Error ? reason.message : "Mailbox could not be loaded.");
       // Keep the last locally cached mailbox visible if Gmail is temporarily unavailable.
       if (!append && !cached) setMessages([]);
     } finally {
+      inFlightRef.current.delete(flightKey);
       // Always clear the spinner for this request. When a newer request has
       // superseded this one, the newer request owns the spinner state, so
       // only clear the flag this request set — otherwise switching folders
@@ -120,29 +161,40 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   }, [searchDraft]);
 
   useEffect(() => {
+    activeKeyRef.current = profileId ? mailboxCacheKey(profileId, folder, query) : "";
     setSelectedIds([]); setSelected(null); setNotice(""); setError("");
     setLoadingMore(false);
-    const cached = profileId ? readMailboxCache(mailboxCacheKey(profileId, folder, query)) : null;
+    const key = activeKeyRef.current;
+    const cached = key ? recall(key) : null;
     if (cached) {
+      // Instant: show the remembered folder right away, before any network.
       setMessages(cached.messages);
+      messagesRef.current = cached.messages;
       setMailboxStats({ total: cached.total, unread: cached.unread, loaded: cached.loaded, searchActive: cached.searchActive });
       setHasMore(cached.hasMore);
       setNextOffset(cached.nextOffset);
       setLoading(false);
     } else {
       setMessages([]);
+      messagesRef.current = [];
       setMailboxStats({ total: 0, unread: 0, loaded: 0, searchActive: Boolean(query) });
       setHasMore(false);
       setNextOffset(0);
     }
-    void loadMessages(0, false);
+    // Manual refresh (refreshKey) always forces a fetch; a plain folder
+    // switch only fetches when the remembered copy is missing or stale —
+    // and then it refreshes quietly behind the remembered messages.
+    void loadMessages(0, false, refreshKey > 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileId, folder, refreshKey, query]);
 
-  // Refresh the visible mailbox every minute using real Gmail results.
+  // Quiet background refresh of the visible folder only. Remembered folders
+  // are never re-fetched here, so switching between them stays instant.
   useEffect(() => {
     if (!profileId) return;
-    const timer = window.setInterval(() => { void loadMessages(); }, 60_000);
+    const timer = window.setInterval(() => { void loadMessages(0, false, true); }, 5 * 60_000);
     return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileId, folder, query]);
 
   async function openMessage(message: MailRow) {
