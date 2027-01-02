@@ -19,6 +19,8 @@ export const NOTIFICATION_KINDS = [
   ["chatMessage", "New private message"],
   ["chatRequest", "New connection request"],
   ["chatAccepted", "Connection request accepted"],
+  ["professionalInboxIncoming", "Professional Inbox — new incoming email"],
+  ["professionalInboxReplySent", "Professional Inbox — reply sent"],
 ] as const;
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number][0];
