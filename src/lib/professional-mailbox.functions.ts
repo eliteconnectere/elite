@@ -139,6 +139,56 @@ export const getProfessionalMessage = createServerFn({ method: "POST" })
     };
   });
 
+/**
+ * Rex read-only access to the owner's real Gmail messages. Returns a small
+ * newest-first set of message bodies for summarising genuine replies and
+ * identifying delivery failures. It never moves or deletes mail.
+ */
+export const readProfessionalMessagesForRex = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { profileId?: string; folder?: string; query?: string; limit?: number }) => {
+    const profileId = String(input?.profileId ?? "").trim();
+    const folder = String(input?.folder ?? "Inbox");
+    const query = String(input?.query ?? "").trim().slice(0, 180);
+    const limit = Number.isSafeInteger(input?.limit) ? Math.max(1, Math.min(12, Number(input.limit))) : 8;
+    if (folder !== "Inbox" && folder !== "Sent" && folder !== "Drafts" && folder !== "Spam" && folder !== "All Mail" && folder !== "Trash") {
+      throw new Error("Choose a valid Gmail folder.");
+    }
+    return { profileId, folder: folder as Folder, query, limit };
+  })
+  .handler(async ({ data, context }) => {
+    const profileId = await resolveMailboxProfileId(context.userId, data.profileId);
+    const { profile, appPassword } = await mailboxContext(context.userId, profileId);
+    const { fetchProfessionalMailbox, fetchProfessionalMessage } = await import("@/worker/inboxCleanupMail");
+    const page = await fetchProfessionalMailbox(profile.account_email, appPassword, data.folder, data.query, 0, 100);
+    const candidates = page.messages.slice(0, data.limit);
+    const messages = [];
+    for (const item of candidates) {
+      const full = await fetchProfessionalMessage(profile.account_email, appPassword, data.folder, item.gmailMessageId);
+      messages.push({
+        id: full.gmailMessageId,
+        from: full.from,
+        replyTo: full.replyTo,
+        to: full.to,
+        subject: full.subject,
+        date: full.date,
+        body: String(full.body ?? "").slice(0, 9000),
+        snippet: full.snippet,
+        isBounce: Boolean(full.isBounce),
+      });
+    }
+    return {
+      account: profile.account_email,
+      folder: data.folder,
+      query: data.query,
+      total: page.total,
+      unread: page.unread,
+      returned: messages.length,
+      hasMore: page.total > messages.length,
+      messages,
+    };
+  });
+
 export const replyProfessionalMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { profileId: string; folder: string; messageId: string; body: string }) => {
