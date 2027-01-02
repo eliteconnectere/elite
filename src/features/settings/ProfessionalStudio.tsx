@@ -204,6 +204,14 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
     return () => window.clearTimeout(timer);
   }, [searchDraft]);
 
+  // Credential-skip notices are useful, but should not keep taking up
+  // valuable mobile mailbox space after the user has read them.
+  useEffect(() => {
+    if (!notice.startsWith("Some accounts were skipped because their mailbox credentials")) return;
+    const timer = window.setTimeout(() => setNotice((current) => current.startsWith("Some accounts were skipped because their mailbox credentials") ? "" : current), 9000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   useEffect(() => {
     activeKeyRef.current = profileId ? mailboxCacheKey(profileId, folder, query) : "";
     setSelectedIds([]); setSelected(null); setNotice(""); setError("");
@@ -456,7 +464,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
           </div>
 
           {error && <div className="mx-4 mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><span>{error}</span></div>}
-          {notice && <div className="mx-4 mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-800">{notice}</div>}
+          {notice && <div role="status" aria-live="polite" className="mx-4 mt-2 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[10px] leading-relaxed text-emerald-800"><span className="min-w-0 flex-1">{notice}</span><button type="button" onClick={() => setNotice("")} aria-label="Dismiss mailbox notice" className="grid size-6 shrink-0 place-items-center rounded-md text-emerald-900 hover:bg-emerald-100"><X className="size-3.5" /></button></div>}
           {actionProgress && (
             <div role="status" aria-live="polite" className="mx-4 mt-3 rounded-xl border border-line bg-soft p-3">
               <div className="mb-2 flex items-center justify-between gap-3 text-[11px] font-semibold text-ink">
@@ -472,7 +480,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
 
 
           <div className="flex min-h-0 flex-1">
-            <div ref={listScrollRef} onScroll={(event) => { const node = event.currentTarget; if (hasMore && !loading && !loadingMore && node.scrollHeight - node.scrollTop - node.clientHeight < 220) void loadMessages(nextOffset, true); }} className={`min-h-0 overflow-y-auto border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
+            <div ref={listScrollRef} onScroll={(event) => { const node = event.currentTarget; if (hasMore && !loading && !loadingMore && node.scrollHeight - node.scrollTop - node.clientHeight < 220) void loadMessages(nextOffset, true); }} style={{ WebkitOverflowScrolling: "touch" }} className={`min-h-0 overflow-y-auto overscroll-contain touch-pan-y border-r border-line bg-white ${selected ? "hidden w-full sm:block sm:w-[42%]" : "w-full"}`}>
               <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-white p-3 shadow-sm">
                 <label className="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" disabled={isAllInboxes} checked={!isAllInboxes && messages.length > 0 && messages.every((message) => selectedIds.includes(message.id))} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, ...messages.map((message) => message.id)])] : current.filter((id) => !messages.some((message) => message.id === id)))} /> Select all on screen ({messages.length})</label>
                 <span className="text-[10px] text-ink-soft">{isAllInboxes ? "Combined live view" : `${selectedIds.length} selected`} · {Math.min(mailboxStats.loaded, mailboxStats.total)} of {mailboxStats.total}{mailboxStats.searchActive ? " found" : " emails"}</span><button type="button" disabled={isAllInboxes || actionBusy || loading} onClick={() => void runMailboxAction("markAllRead")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark all read</button>
