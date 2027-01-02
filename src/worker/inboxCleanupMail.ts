@@ -294,6 +294,54 @@ function uidSet(uids: number[]): string {
   return [...new Set(uids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))].join(",");
 }
 
+// Gmail-style search without the API: honour from:/subject:/to: operators and
+// fall back to a header+body text search for plain words, instead of only
+// searching message bodies like the old TEXT criteria did.
+function imapSearchCriteria(search: string): string {
+  const raw = search.trim().replace(/\s+/g, " ");
+  if (!raw) return "ALL";
+  const operator = (name: string, field: string) => {
+    const match = raw.match(new RegExp(`${name}:\\s*"?([^"\\s]+)"?`, "i"));
+    return match ? `${field} ${quote(match[1]!)}` : "";
+  };
+  const from = operator("from", "FROM");
+  const subject = operator("subject", "SUBJECT");
+  const to = operator("to", "TO");
+  const parts = [from, subject, to].filter(Boolean);
+  if (parts.length) return parts.join(" ");
+  return `OR HEADER Subject ${quote(raw)} TEXT ${quote(raw)}`;
+}
+
+// Split one IMAP FETCH response into per-message chunks by untagged FETCH
+// lines so a whole page can be fetched in a single round trip instead of
+// 100 sequential request/response pairs (the main cause of slow loads and
+// serverless timeouts).
+function splitFetchResponses(response: Buffer): Buffer[] {
+  const text = response.toString("latin1");
+  const starts: number[] = [];
+  const marker = /\* \d+ FETCH /g;
+  let match: RegExpExecArray | null;
+  while ((match = marker.exec(text))) starts.push(match.index);
+  if (!starts.length) return response.length ? [response] : [];
+  return starts.map((start, index) => response.subarray(start, starts[index + 1] ?? response.length));
+}
+
+function uidFromFetchChunk(chunk: Buffer): number | null {
+  const match = chunk.toString("latin1").match(/\* \d+ FETCH[\s\S]*?\bUID\s+(\d+)/i);
+  return match ? Number(match[1]) : null;
+}
+
+async function fetchPreviewBatch(socket: TLSSocket, tag: string, uids: number[]): Promise<Map<number, Buffer>> {
+  const byUid = new Map<number, Buffer>();
+  if (!uids.length) return byUid;
+  const response = await imapCommandBytes(socket, tag, `UID FETCH ${uidSet(uids)} (UID X-GM-MSGID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.8192>)`);
+  for (const chunk of splitFetchResponses(response)) {
+    const uid = uidFromFetchChunk(chunk);
+    if (uid != null) byUid.set(uid, chunk);
+  }
+  return byUid;
+}
+
 export async function fetchProfessionalMailbox(email: string, appPassword: string, label: string, search = "", offset = 0, limit = 100) {
   const socket = await openTls("imap.gmail.com", 993);
   try {
@@ -303,10 +351,13 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
     const folders = listing.split(/\r?\n/).map((line) => line.match(/"((?:[^"\\]|\\.)*)"\s*$/)?.[1]?.replace(/\\([\\"])/g, "$1")).filter((value): value is string => Boolean(value));
     const folder = resolveMailboxFolder(label, listing, folders);
     await imapCommand(socket, "P003", `EXAMINE ${quote(folder)}`);
-    const criteria = search ? `TEXT ${quote(search)}` : "ALL";
+    const criteria = imapSearchCriteria(search);
     const found = await imapCommand(socket, "P004", `UID SEARCH ${criteria}`);
     const matchingUids = parseSearchUids(found);
-    const unseenResponse = await imapCommand(socket, "P005", "UID SEARCH UNSEEN");
+    // Count unread within the same search: search the folder for unseen mail
+    // and intersect, or (when searching) search unseen with the same criteria.
+    const unseenCriteria = search ? `${criteria} UNSEEN` : "UNSEEN";
+    const unseenResponse = await imapCommand(socket, "P005", `UID SEARCH ${unseenCriteria}`);
     const unseenUids = new Set(parseSearchUids(unseenResponse));
     const total = matchingUids.length;
     const unread = matchingUids.filter((uid) => unseenUids.has(uid)).length;
@@ -317,9 +368,17 @@ export async function fetchProfessionalMailbox(email: string, appPassword: strin
     const uids = matchingUids.slice(start, end).reverse();
     const hasMore = start > 0;
     const messages: ProfessionalMail[] = [];
-    for (const uid of uids) {
-      const response = await imapCommandBytes(socket, `P${String(messages.length + 6).padStart(3, "0")}`, `UID FETCH ${uid} (UID X-GM-MSGID FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.8192>)`);
-      messages.push(parseFetched(uid, folder, response));
+    // Fetch the page in batches of 25 on the same connection: ~4 round trips
+    // instead of 100, so a page returns in seconds rather than timing out.
+    const batchSize = 25;
+    for (let index = 0; index < uids.length; index += batchSize) {
+      const batch = uids.slice(index, index + batchSize);
+      const tag = `P${String(6 + Math.floor(index / batchSize)).padStart(3, "0")}`;
+      const fetched = await fetchPreviewBatch(socket, tag, batch);
+      for (const uid of batch) {
+        const chunk = fetched.get(uid);
+        if (chunk) messages.push(parseFetched(uid, folder, chunk));
+      }
     }
     await imapCommand(socket, "P099", "LOGOUT").catch(() => "");
     return { folder, messages, total, unread, loaded: messages.length, searchActive: Boolean(search), hasMore, nextOffset: safeOffset + messages.length };

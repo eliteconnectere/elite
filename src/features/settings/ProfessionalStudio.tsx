@@ -64,6 +64,8 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       setMailboxStats({ total: 0, unread: 0, loaded: 0, searchActive: false });
       setHasMore(false);
       setNextOffset(0);
+      setLoading(false);
+      setLoadingMore(false);
       return;
     }
     const cacheKey = mailboxCacheKey(profileId, folder, query);
@@ -72,6 +74,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     if (append) setLoadingMore(true);
     else {
       if (!cached) setLoading(true);
+      else setLoading(false);
       setHasMore(cached?.hasMore ?? false);
       setNextOffset(cached?.nextOffset ?? 0);
     }
@@ -102,10 +105,12 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       // Keep the last locally cached mailbox visible if Gmail is temporarily unavailable.
       if (!append && !cached) setMessages([]);
     } finally {
-      if (requestSequence === requestSequenceRef.current) {
-        if (append) setLoadingMore(false);
-        else setLoading(false);
-      }
+      // Always clear the spinner for this request. When a newer request has
+      // superseded this one, the newer request owns the spinner state, so
+      // only clear the flag this request set — otherwise switching folders
+      // mid-load leaves "Loading messages…" stuck on screen forever.
+      if (append) setLoadingMore(false);
+      else setLoading(false);
     }
   }
 
@@ -115,7 +120,8 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
   }, [searchDraft]);
 
   useEffect(() => {
-    setSelectedIds([]); setSelected(null);
+    setSelectedIds([]); setSelected(null); setNotice(""); setError("");
+    setLoadingMore(false);
     const cached = profileId ? readMailboxCache(mailboxCacheKey(profileId, folder, query)) : null;
     if (cached) {
       setMessages(cached.messages);
@@ -125,6 +131,9 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       setLoading(false);
     } else {
       setMessages([]);
+      setMailboxStats({ total: 0, unread: 0, loaded: 0, searchActive: Boolean(query) });
+      setHasMore(false);
+      setNextOffset(0);
     }
     void loadMessages(0, false);
   }, [profileId, folder, refreshKey, query]);
@@ -160,8 +169,8 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     finally { setReplyBusy(false); }
   }
 
-  function changeProfile(id: string) { setProfileId(id); setSelected(null); setSelectedIds([]); setError(""); }
-  function changeFolder(name: Folder) { setFolder(name); setSelected(null); setSelectedIds([]); }
+  function changeProfile(id: string) { setProfileId(id); setSelected(null); setSelectedIds([]); setError(""); setNotice(""); }
+  function changeFolder(name: Folder) { setFolder(name); setSelected(null); setSelectedIds([]); setError(""); setNotice(""); }
 
   async function runMailboxAction(action: "read" | "unread" | "trash" | "restore" | "delete" | "emptyTrash" | "markAllRead") {
     if (!profileId || actionBusy || (action !== "emptyTrash" && action !== "markAllRead" && selectedIds.length === 0)) return;
@@ -210,7 +219,7 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
       <header className="flex shrink-0 items-center gap-3 border-b border-line bg-white px-4 py-3 sm:px-6">
         <button type="button" onClick={onBack} aria-label="Back to Sending Workspace" className="grid size-10 shrink-0 place-items-center rounded-xl border border-line text-ink hover:bg-soft"><ArrowLeft className="size-4" /></button>
         <div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-[0.14em] text-brand">Elite Connectere · Sending Workspace</p><h1 className="truncate text-[18px] font-bold">Inbox</h1></div>
-        <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading || !profileId} className="grid size-10 place-items-center rounded-xl border border-line text-ink disabled:opacity-40" aria-label="Refresh mailbox"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
+        <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={!profileId} className="grid size-10 place-items-center rounded-xl border border-line text-ink disabled:opacity-40" aria-label="Refresh mailbox"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
