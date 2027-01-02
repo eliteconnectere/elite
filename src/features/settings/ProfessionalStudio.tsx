@@ -151,6 +151,9 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
       const result = await listProfessionalMessages({ data: { profileId, folder, query, offset } });
       // Ignore late responses from a folder/account/search that is no longer active.
       if (requestSequence !== requestSequenceRef.current) return;
+      if (isAllInboxes && result.skippedAccounts?.length) {
+        setNotice(`Some accounts were skipped because their mailbox credentials are missing or unavailable: ${result.skippedAccounts.map((item) => item.email).join(", ")}. Add or verify each account's Google App Password in Inbox Cleanup to include it.`);
+      }
       if (!append && folder === "Inbox" && !query) {
         const known = knownIncomingIdsRef.current.get(profileId);
         if (known) {
