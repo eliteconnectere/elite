@@ -63,6 +63,7 @@ export const listProfessionalMessages = createServerFn({ method: "POST" })
         id: message.gmailMessageId, threadId: message.gmailMessageId, from: message.from,
         subject: message.subject, date: message.date, snippet: message.snippet,
         unread: message.unread,
+        isBounce: message.isBounce,
       })),
     };
   });
@@ -90,7 +91,7 @@ export const searchProfessionalMessagesForRex = createServerFn({ method: "POST" 
     const { fetchProfessionalMailbox } = await import("@/worker/inboxCleanupMail");
     // Page through matches (100 per page, up to 500) so a sender with
     // hundreds of messages is found completely, not just the newest screen.
-    const all: { id: string; from: string; subject: string; date: string }[] = [];
+    const all: { id: string; from: string; subject: string; date: string; isBounce: boolean }[] = [];
     let offset = 0;
     let total = 0;
     for (let page = 0; page < 5; page += 1) {
@@ -98,7 +99,7 @@ export const searchProfessionalMessagesForRex = createServerFn({ method: "POST" 
       total = result.total;
       for (const message of result.messages) {
         if (/^(\d{1,64}|u\d{1,20})$/.test(message.gmailMessageId)) {
-          all.push({ id: message.gmailMessageId, from: message.from, subject: message.subject, date: message.date });
+          all.push({ id: message.gmailMessageId, from: message.from, subject: message.subject, date: message.date, isBounce: message.isBounce });
         }
       }
       if (!result.hasMore || all.length >= 500) break;
