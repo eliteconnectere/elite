@@ -379,10 +379,16 @@ export async function updateProfessionalMailboxMessages(
     // Capture it before changing labels so destination verification is not based on old UIDs.
     let gmailMessageIds: string[] = [];
     if (targets.length && (action === "trash" || action === "restore")) {
-      const identityResponse = await imapCommand(socket, "M011", "UID FETCH " + set + " (UID X-GM-MSGID)");
-      gmailMessageIds = parseGmailMessageIds(identityResponse);
-      if (gmailMessageIds.length !== targets.length) {
-        throw new Error("Gmail did not return a stable ID for every selected message. No messages were moved.");
+      // Fetch each selected UID separately. Gmail can return partial FETCH
+      // responses for a UID set when cached mailbox UIDs have gone stale; a
+      // single bulk response must not be mistaken for a complete identity map.
+      for (const uid of targets) {
+        const identityResponse = await imapCommand(socket, "M011", "UID FETCH " + uid + " (UID X-GM-MSGID)");
+        const ids = parseGmailMessageIds(identityResponse);
+        if (ids.length !== 1) {
+          throw new Error("One or more selected messages are no longer available in this Gmail folder. Refresh the mailbox and select the current messages again. No messages were moved.");
+        }
+        gmailMessageIds.push(ids[0]!);
       }
     }
 
