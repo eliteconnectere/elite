@@ -1172,7 +1172,7 @@ function Workspace() {
   // acknowledged the Inbox. It is deliberately separate from Gmail unread state.
   const [inboxNoticeCount, setInboxNoticeCount] = useState(0);
   const [inboxNewArrival, setInboxNewArrival] = useState(false);
-  const inboxTotalSeenRef = useRef<number | null>(null);
+  const inboxKnownMessageIdsRef = useRef<Set<string> | null>(null);
   const inboxWatcherBusyRef = useRef(false);
   useEffect(() => {
     if (!signedIn || !profiles.length) return;
@@ -1184,24 +1184,23 @@ function Workspace() {
         const { listProfessionalMessages } = await import("@/lib/professional-mailbox.functions");
         const profileId = profiles[0]?.id;
         if (!profileId) return;
-        const result = await listProfessionalMessages({ data: { profileId, folder: "Inbox", offset: 0 } }) as { unread?: number; total?: number };
+        const result = await listProfessionalMessages({ data: { profileId, folder: "Inbox", offset: 0 } }) as { messages?: Array<{ id?: string }>; total?: number };
         if (cancelled) return;
-        const total = Math.max(0, Number(result?.total ?? 0));
-        const previousTotal = inboxTotalSeenRef.current;
-        if (previousTotal == null) {
-          inboxTotalSeenRef.current = total;
-        } else if (total > previousTotal) {
-          const arrived = total - previousTotal;
-          setInboxNoticeCount((current) => current + arrived);
-          setInboxNewArrival(true);
-          try { playSound("message"); } catch {}
-          try { vibrate([40, 60, 40]); } catch {}
-          try { showSystemNotification("New email in your Inbox", arrived + " new message(s) received."); } catch {}
-          inboxTotalSeenRef.current = total;
-        } else if (total < previousTotal) {
-          // Moves/deletions change folder totals; reset baseline without
-          // creating or subtracting notification events.
-          inboxTotalSeenRef.current = total;
+        const currentIds = new Set((result?.messages ?? []).map((message) => String(message.id ?? "")).filter(Boolean));
+        const knownIds = inboxKnownMessageIdsRef.current;
+        if (knownIds == null) {
+          // First read establishes a baseline; existing mail is not reported as new.
+          inboxKnownMessageIdsRef.current = currentIds;
+        } else {
+          const arrived = [...currentIds].filter((id) => !knownIds.has(id)).length;
+          for (const id of currentIds) knownIds.add(id);
+          if (arrived > 0) {
+            setInboxNoticeCount((current) => current + arrived);
+            setInboxNewArrival(true);
+            try { playSound("message"); } catch {}
+            try { vibrate([40, 60, 40]); } catch {}
+            try { showSystemNotification("New email in your Inbox", arrived + " new message(s) received."); } catch {}
+          }
         }
       } catch {
         // Quiet watcher: a failed background check never disturbs the workspace.
