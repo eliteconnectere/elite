@@ -953,6 +953,19 @@ do not invent it.
                   required: ["action", "folder", "query"]
                 }
               }, {
+                name: "read_gmail_inbox",
+                description: "Read the owner's actual connected Gmail messages and their message bodies in Professional Inbox. Use this for questions like 'do I have any replies?', 'what did they reply?', or 'find delivery failure/bounce-back emails'. This is ordinary read-only owner-authorised mailbox access, not Private Chat. Read only a small newest-first set (1-12 messages) from the requested folder; use query to narrow by sender, subject or Gmail search terms. Report the actual sender, subject and message content, distinguish genuine human replies from automated delivery failures, and never invent a reply. Reading may mark those messages as read in Gmail. This tool never moves or deletes messages; use mailbox_action to prepare a separate approval card if the owner asks to move identified bounce-backs to Trash.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: {
+                    folder: { type: "STRING", enum: ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"] },
+                    profile_id: { type: "STRING", description: "Connected Gmail profile ID from the currently open Professional Inbox, if known." },
+                    query: { type: "STRING", description: "Optional Gmail search query, such as from:mailer-daemon or subject:delivery status notification." },
+                    limit: { type: "INTEGER", description: "Number of newest matching messages to read, from 1 to 12; default 8." }
+                  },
+                  required: []
+                }
+              }, {
                 name: "read_inbox_cleanup_status",
                 description: "Inspect the signed-in owner's Inbox Cleanup configuration and real worker activity. Report selected Gmail profiles, credential verification state, monitoring schedule, Background Worker status and latest read-only checks/errors. This is a read-only diagnostic: it does not move, delete, mark, or reply to any Gmail messages.",
                 parameters: { type: "OBJECT", properties: {}, required: [] }
@@ -1333,7 +1346,7 @@ do not invent it.
       }
       const serverHandledFeatureCalls = new Set([
         "list_dynamic_features", "create_dynamic_feature", "open_dynamic_feature",
-        "create_personal_destination", "open_personal_destination", "read_inbox_cleanup_status",
+        "create_personal_destination", "open_personal_destination", "read_inbox_cleanup_status", "read_gmail_inbox",
       ]);
       const hasServerHandledFeatureCall = parts.some(part =>
         Boolean(part.functionCall?.name && serverHandledFeatureCalls.has(part.functionCall.name))
@@ -1417,6 +1430,31 @@ do not invent it.
           const call = part.functionCall;
           if (!call?.name) continue;
           const args = call.args ?? {};
+          if (call.name === "read_gmail_inbox") {
+            try {
+              const { readProfessionalMessagesForRex } = await import("@/lib/professional-mailbox.functions");
+              const result = await readProfessionalMessagesForRex({ data: {
+                profileId: String(args.profile_id ?? ""),
+                folder: String(args.folder ?? "Inbox"),
+                query: String(args.query ?? ""),
+                limit: Number(args.limit ?? 8),
+              } });
+              const rows = Array.isArray((result as any)?.messages) ? (result as any).messages : [];
+              notes.push(
+                "Live Gmail message read from " + String((result as any)?.account ?? "the connected account") +
+                " — folder " + String((result as any)?.folder ?? "Inbox") + ". " +
+                String((result as any)?.total ?? rows.length) + " matching message(s) in folder; " + rows.length + " message body/bodies read.\n" +
+                (rows.length ? rows.map((message: any, index: number) =>
+                  (index + 1) + ". " + (message.isBounce ? "[DELIVERY FAILURE / BOUNCE] " : "[MESSAGE] ") +
+                  "From: " + String(message.from ?? "unknown") + "\nSubject: " + String(message.subject ?? "(no subject)") +
+                  "\nDate: " + String(message.date ?? "unknown") + "\nBody:\n" + String(message.body ?? message.snippet ?? "(empty body)")
+                ).join("\n\n") : "No messages matched this folder/query.")
+              );
+            } catch (error) {
+              notes.push("I could not read the connected Gmail messages: " + (error instanceof Error ? error.message : "mailbox read failed") + ". No messages were moved or deleted.");
+            }
+            continue;
+          }
           if (call.name === "read_inbox_cleanup_status") {
             const { data: cleanupRows, error: cleanupError } = await db.from("inbox_cleanup_profiles")
               .select("gmail_profile_id,enabled,app_password_ciphertext,connection_status,last_checked_at,last_error,checks_today,checks_date,active_days,start_hour,end_hour,timezone,daily_start,daily_increase,daily_maximum")
