@@ -5,7 +5,7 @@ import type { NotificationKind } from "@/features/settings/settings";
 import { getProfessionalMessage, listProfessionalMessages, replyProfessionalMessage, updateProfessionalMessages } from "@/lib/professional-mailbox.functions";
 
 type Folder = "Inbox" | "Sent" | "Drafts" | "Spam" | "All Mail" | "Trash";
-type MailRow = { id: string; threadId: string; from: string; subject: string; date: string; snippet: string; unread: boolean };
+type MailRow = { id: string; threadId: string; from: string; subject: string; date: string; snippet: string; unread: boolean; isBounce: boolean };
 type MailDetail = MailRow & { to: string; body: string; messageIdHeader: string; references: string };
 
 const folders: { name: Folder; icon: typeof Inbox }[] = [
@@ -288,6 +288,14 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
     finally { setReplyBusy(false); }
   }
 
+  function selectDetectedBounces() {
+    const bounceIds = messages.filter((message) => message.isBounce).map((message) => message.id);
+    setSelectedIds((current) => [...new Set([...current, ...bounceIds])]);
+    setNotice(bounceIds.length
+      ? `Selected ${bounceIds.length} confirmed bounce-back message(s) currently loaded. Review the selection before moving anything.`
+      : "No confirmed bounce-back messages were found in the messages currently loaded. Load more messages or refresh to check again.");
+  }
+
   function changeProfile(id: string) { setProfileId(id); setSelected(null); setSelectedIds([]); setError(""); setNotice(""); }
   function changeFolder(name: Folder) { setFolder(name); setSelected(null); setSelectedIds([]); setError(""); setNotice(""); }
 
@@ -463,6 +471,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
               <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-line bg-white p-3 shadow-sm">
                 <label className="flex items-center gap-2 text-[11px] font-semibold"><input type="checkbox" checked={messages.length > 0 && messages.every((message) => selectedIds.includes(message.id))} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, ...messages.map((message) => message.id)])] : current.filter((id) => !messages.some((message) => message.id === id)))} /> Select all on screen ({messages.length})</label>
                 <span className="text-[10px] text-ink-soft">{selectedIds.length} selected · {Math.min(mailboxStats.loaded, mailboxStats.total)} of {mailboxStats.total}{mailboxStats.searchActive ? " found" : " emails"}</span><button type="button" disabled={actionBusy || loading} onClick={() => void runMailboxAction("markAllRead")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark all read</button>
+                <button type="button" disabled={actionBusy || !messages.some((message) => message.isBounce)} onClick={selectDetectedBounces} className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5 text-[10px] font-semibold text-amber-900 disabled:opacity-40">Select detected bounce-backs ({messages.filter((message) => message.isBounce).length})</button>
                 <div className="flex flex-wrap gap-1.5">
                   <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("read")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark read</button>
                   <button type="button" disabled={actionBusy || !selectedIds.length} onClick={() => void runMailboxAction("unread")} className="rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold disabled:opacity-40">Mark unread</button>
@@ -483,7 +492,7 @@ export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange, o
               </div>
               {loading ? <div className="p-8 text-center text-[12px] text-ink-soft">Loading messages…</div> :
                 messages.length === 0 ? <div className="p-8 text-center text-[12px] text-ink-soft">{profileId ? "No messages found in this folder." : "Connect a Gmail account first."}</div> :
-                <div className="divide-y divide-line">{messages.map((message) => <div key={message.id} className={`flex items-start gap-2 px-3 py-3 transition-colors hover:bg-soft ${selected?.id === message.id ? "bg-brand" : "bg-transparent"}`}><input aria-label={`Select ${message.subject}`} type="checkbox" checked={selectedIds.includes(message.id)} onChange={() => toggleSelected(message.id)} className="mt-2 shrink-0" /><button type="button" onClick={() => void openMessage(message)} className="min-w-0 flex-1 text-left"><div className="flex items-start gap-2"><span className={`mt-1.5 size-2 shrink-0 rounded-full ${message.unread ? "bg-brand" : "bg-transparent"}`} /><span className="min-w-0 flex-1 truncate text-[12px] font-bold">{message.from || "Sender details unavailable"}</span><span className="shrink-0 text-[9px] text-ink-soft">{message.date}</span></div><p className="ml-4 mt-1 truncate text-[12px] font-semibold">{message.subject}</p><p className="ml-4 mt-1 line-clamp-2 text-[11px] text-ink-soft">{message.snippet}</p></button></div>)}</div>}
+                <div className="divide-y divide-line">{messages.map((message) => <div key={message.id} className={`flex items-start gap-2 px-3 py-3 transition-colors hover:bg-soft ${selected?.id === message.id ? "bg-brand" : "bg-transparent"}`}><input aria-label={`Select ${message.subject}`} type="checkbox" checked={selectedIds.includes(message.id)} onChange={() => toggleSelected(message.id)} className="mt-2 shrink-0" /><button type="button" onClick={() => void openMessage(message)} className="min-w-0 flex-1 text-left"><div className="flex items-start gap-2"><span className={`mt-1.5 size-2 shrink-0 rounded-full ${message.unread ? "bg-brand" : "bg-transparent"}`} /><span className="min-w-0 flex-1 truncate text-[12px] font-bold">{message.from || "Sender details unavailable"}</span><span className="shrink-0 text-[9px] text-ink-soft">{message.date}</span></div><p className="ml-4 mt-1 truncate text-[12px] font-semibold">{message.subject}{message.isBounce && <span className="ml-2 inline-flex rounded-md bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-900">BOUNCE BACK</span>}</p><p className="ml-4 mt-1 line-clamp-2 text-[11px] text-ink-soft">{message.snippet}</p></button></div>)}</div>}
               {loadingMore && <div className="p-4 text-center text-[11px] text-ink-soft">Loading the next 100 messages…</div>}
               {!loadingMore && hasMore && <div className="p-3 text-center text-[10px] text-ink-soft">Scroll down to load the next 100 messages.</div>}
               {!loadingMore && !hasMore && messages.length > 0 && <div className="p-3 text-center text-[10px] text-ink-soft">All {mailboxStats.total} messages in this folder have been loaded.</div>}
