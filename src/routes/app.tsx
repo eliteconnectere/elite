@@ -1167,8 +1167,8 @@ function Workspace() {
     })),
     ...applicationSearchExtras,
   ]);
-  // Workspace Inbox badge counts newly arrived messages since the owner last
-  // acknowledged the Inbox. It is deliberately separate from Gmail unread state.
+  // Workspace Inbox badge is persisted per signed-in owner. A homepage refresh
+  // restores the pending count; only opening the Inbox acknowledges the batch.
   const [inboxNoticeCount, setInboxNoticeCount] = useState(0);
   const [inboxNewArrival, setInboxNewArrival] = useState(false);
   const inboxKnownMessageIdsRef = useRef<Set<string> | null>(null);
@@ -1186,23 +1186,47 @@ function Workspace() {
         const result = await listProfessionalMessages({ data: { profileId, folder: "Inbox", offset: 0 } }) as { messages?: Array<{ id?: string }>; total?: number };
         if (cancelled) return;
         const currentIds = new Set((result?.messages ?? []).map((message) => String(message.id ?? "")).filter(Boolean));
-        const knownIds = inboxKnownMessageIdsRef.current;
+        const userId = uidRef.current;
+        if (!userId) return;
+        let knownIds = inboxKnownMessageIdsRef.current;
         if (knownIds == null) {
-          // First read establishes a baseline; existing mail is not reported as new.
-          inboxKnownMessageIdsRef.current = currentIds;
-        } else {
-          const arrived = [...currentIds].filter((id) => !knownIds.has(id)).length;
-          for (const id of currentIds) knownIds.add(id);
-          if (arrived > 0) {
-            setInboxNoticeCount((current) => current + arrived);
-            setInboxNewArrival(true);
-            try { playSound("message"); } catch {}
-            try { vibrate([40, 60, 40]); } catch {}
-            try { showSystemNotification("New email in your Inbox", arrived + " new message(s) received."); } catch {}
+          const { data: saved, error } = await supabase
+            .from("inbox_notification_state")
+            .select("known_message_ids,pending_count")
+            .eq("user_id", userId)
+            .maybeSingle();
+          if (error) throw error;
+          if (cancelled) return;
+          if (saved) {
+            knownIds = new Set(Array.isArray(saved.known_message_ids) ? saved.known_message_ids.map(String) : []);
+            setInboxNoticeCount(Number(saved.pending_count) || 0);
+            setInboxNewArrival((Number(saved.pending_count) || 0) > 0);
+          } else {
+            // First-time baseline: don't alert for mail that existed before setup.
+            knownIds = currentIds;
           }
+          inboxKnownMessageIdsRef.current = knownIds;
         }
-      } catch {
-        // Quiet watcher: a failed background check never disturbs the workspace.
+        const arrived = [...currentIds].filter((id) => !knownIds!.has(id)).length;
+        for (const id of currentIds) knownIds!.add(id);
+        if (arrived > 0) {
+          const nextCount = inboxNoticeCountRef.current + arrived;
+          inboxNoticeCountRef.current = nextCount;
+          setInboxNoticeCount(nextCount);
+          setInboxNewArrival(true);
+          try { playSound("message"); } catch {}
+          try { vibrate([40, 60, 40]); } catch {}
+          try { showSystemNotification("New email in your Inbox", arrived + " new message(s) received."); } catch {}
+        }
+        const { error: saveError } = await supabase.from("inbox_notification_state").upsert({
+          user_id: userId,
+          known_message_ids: [...knownIds!],
+          pending_count: inboxNoticeCountRef.current,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: "user_id" });
+        if (saveError) throw saveError;
+      } catch (error) {
+        console.warn("[Inbox] Notification state could not be synchronized.", error);
       } finally {
         inboxWatcherBusyRef.current = false;
       }
@@ -1214,12 +1238,23 @@ function Workspace() {
     return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [signedIn, profiles]);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const inboxNoticeCountRef = useRef(0);
+  useEffect(() => { inboxNoticeCountRef.current = inboxNoticeCount; }, [inboxNoticeCount]);
   useEffect(() => {
     if (!inboxOpen) return;
-    // Opening the Inbox acknowledges this batch of arrival notifications only.
-    // It never marks Gmail messages as read or changes Gmail unread counts.
+    // Viewing the Inbox acknowledges only this alert batch, never Gmail read state.
+    inboxNoticeCountRef.current = 0;
     setInboxNoticeCount(0);
     setInboxNewArrival(false);
+    const userId = uidRef.current;
+    if (userId) {
+      void supabase.from("inbox_notification_state").update({
+        pending_count: 0,
+        updated_at: new Date().toISOString(),
+      }).eq("user_id", userId).then(({ error }) => {
+        if (error) console.warn("[Inbox] Viewed notification could not be saved.", error);
+      });
+    }
   }, [inboxOpen]);
   // Live Professional Inbox selection, published up so Rex can prepare a
   // mailbox approval card for the exact messages the owner selected there.
