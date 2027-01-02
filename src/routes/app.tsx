@@ -4577,6 +4577,10 @@ function removeCategory(kind: "duplicate" | "risky") {
               window.setTimeout(() => document.querySelector('[data-tour="templates"]')?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
             } else if (p === "notifications-bell") {
               setPanel("bell");
+            } else if (p === "inbox-cleanup") {
+              setAssistOpen(false);
+              setPanel("menu");
+              setMenuView("inboxCleanup");
             } else if (p === "professional-inbox" || p === "mailbox") {
               // Rex navigation to the real Gmail mailbox. Close Rex/studios
               // first, then open the Professional Inbox (Gmail folders).
