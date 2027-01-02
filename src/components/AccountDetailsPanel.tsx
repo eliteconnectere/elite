@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, KeyRound, ShieldAlert, LockKeyhole, ShieldCh
 import { supabase } from "@/integrations/supabase/client";
 import type { Entitlements } from "@/lib/billing.functions";
 import { PasswordInput } from "@/components/PasswordInput";
+import { GmailCredentialVault } from "@/components/GmailCredentialVault";
 
 type Props = { email: string; profileName?: string | null; profileAvatarUrl?: string | null; entitlements?: Entitlements | null; onBack: () => void; onDeleteAccount: () => void; onOpenSubscription: () => void; initialPage?: AccountPage };
 type AccountPage = "overview" | "changePassword" | "resetPassword";
@@ -99,6 +100,7 @@ export function AccountDetailsPanel({ email, profileName, profileAvatarUrl, enti
               <p className="mt-1 text-xs text-ink-soft">Your Google account profile.</p>
             </div>
           </section>
+          <GmailCredentialVault />
           {(() => {
             const plan = entitlements?.plan ?? "free";
             const labels: Record<string, string> = { starter: "Starter", standard: "Standard", premium: "Premium", promaxx: "Elite Studio ProMaxx", company: "Company", free: entitlements?.trialActive ? "Free Trial" : "Free Plan" };
