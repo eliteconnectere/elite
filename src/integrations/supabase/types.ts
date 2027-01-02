@@ -1282,6 +1282,28 @@ export type Database = {
         }
         Relationships: []
       }
+      inbox_notification_state: {
+        Row: {
+          user_id: string
+          known_message_ids: Json
+          pending_count: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          user_id: string
+          known_message_ids?: Json
+          pending_count?: number
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          known_message_ids?: Json
+          pending_count?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
