@@ -234,6 +234,7 @@ D) GMAIL MAILBOX ACTION = organise the owner's already-received Gmail email in t
 - mailbox_action needs a specific folder (Inbox, Sent, Drafts, Spam, All Mail or Trash) and, except for whole-folder actions (emptyTrash, markAllRead), the exact Gmail message IDs of the messages to act on. Rex does NOT have a tool to list mailbox messages or search the mailbox by sender/subject. If the owner has not given the exact messages (or they are not shown in the current conversation), do NOT invent IDs and do NOT guess: tell the owner to open the Professional Inbox mailbox, select the exact messages there, and then ask Rex to prepare the action for that selection — or ask which exact messages/folder they mean. Only prepare the card when the exact folder and exact messages are known.
 - "Delete forever" applies only to messages already in Trash. Emptying Trash is its own whole-folder action. Moving to Trash is not deleting forever. Keep these distinct in your summary.
 - After the owner approves and the action completes, say plainly what was done (folder + count) and remind the owner the Professional Inbox updates live. Never claim a mailbox action happened without the approval card being approved.
+- SPECIFIC-MESSAGE REQUESTS: when the owner names a sender, subject or topic — e.g. "move all messages from Facebook to Trash", "delete the emails about [X]", "trash everything from [sender]" — do NOT ask the owner to tick messages by hand. Prepare a search first: call mailbox_search_action with the folder, a Gmail-style query (from:<sender>, subject:<words>, or plain keyword text), the intended action, and a plain summary. That shows a "Search & prepare" card. Only AFTER the owner taps Approve & Search does the app search Gmail and show a second card listing the exact matches found; only then does the owner's second Approve & Execute move/delete those exact messages. Never claim you found or moved specific messages before that second card is approved and completed. If the owner gives no sender/subject/topic and nothing is selected in mailboxContext, ask which sender/subject/topic or which folder selection they mean — one short question.
 
 INTENT DECISION ORDER
 1. Read the latest user message together with the relevant preceding turns. Identify the requested ACTION and OBJECT, not isolated keywords.
@@ -931,6 +932,20 @@ do not invent it.
                   required: ["action", "folder"]
                 }
               }, {
+                name: "mailbox_search_action",
+                description: "Step 1 for SPECIFIC Gmail messages the owner identifies by sender, subject or topic (e.g. 'move all messages from Facebook to Trash', 'delete emails about invoices'). This prepares a 'Search & prepare' approval card ONLY — it does not search or change Gmail yet. After the owner taps Approve & Search, the app searches the folder and shows a second card with the exact matches; a second Approve & Execute then acts on those exact messages. Use a Gmail-style query: from:<sender or domain>, subject:<words>, to:<address>, or plain keyword text. Never use this for Private Chat. If the owner instead selected messages in the Professional Inbox (mailboxContext.selectedIds) or asked for a whole folder, use mailbox_action instead.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: {
+                    action: { type: "STRING", enum: ["trash", "restore", "read", "unread", "delete"], description: "What to do with the matched messages after the owner approves them: trash, restore (Trash folder), read, unread, delete forever (Trash only)." },
+                    folder: { type: "STRING", enum: ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"] },
+                    query: { type: "STRING", description: "Gmail-style search: from:<sender/domain>, subject:<words>, to:<address>, or plain keywords, e.g. 'from:facebook.com' or 'subject:invoice'." },
+                    profile_id: { type: "STRING", description: "Connected Gmail profile ID from mailboxContext, if known; otherwise omit and the app uses the owner's connected mailbox." },
+                    summary: { type: "STRING", description: "Short plain-language summary, e.g. 'Find messages from Facebook in Inbox, then move them to Trash after approval'." }
+                  },
+                  required: ["action", "folder", "query"]
+                }
+              }, {
                 name: "read_private_chat",
                 description: "Read the user's own in-app Private Chat messages (inside this app, to a named person) only when explicitly asked about Private Chat. NEVER use for Gmail mailbox email (Inbox/Trash/Sent folders) — that is mailbox_action. If contact_name is omitted, summarize latest Private Chat messages across connected conversations.",
                 parameters: { type: "OBJECT", properties: { contact_name: { type: "STRING" }, limit: { type: "INTEGER" } }, required: [] }
@@ -1266,6 +1281,23 @@ do not invent it.
                 folder: mbFolder,
                 profileId: String(args.profile_id ?? ""),
                 messageIds: mbIds,
+                summary: String(args.summary ?? "").slice(0, 200),
+              }));
+            }
+            break;
+          }
+          case "mailbox_search_action": {
+            const msAction = String(args.action ?? "");
+            const msFolder = String(args.folder ?? "");
+            const msQuery = String(args.query ?? "").trim().slice(0, 180);
+            const msValidActions = ["trash", "restore", "read", "unread", "delete"];
+            const msValidFolders = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"];
+            if (msValidActions.includes(msAction) && msValidFolders.includes(msFolder) && msQuery) {
+              collectedMarkers.push(marker("REX_MAILBOX_SEARCH_APPROVAL", {
+                action: msAction,
+                folder: msFolder,
+                query: msQuery,
+                profileId: String(args.profile_id ?? ""),
                 summary: String(args.summary ?? "").slice(0, 200),
               }));
             }

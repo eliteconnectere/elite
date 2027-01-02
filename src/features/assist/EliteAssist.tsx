@@ -7,7 +7,7 @@ import { showTip } from "@/features/workspace/HandTour";
 import { askEliteAssist, type AssistAccount, type AssistMsg } from "@/lib/assist.functions";
 import { sendPrivateChatMessageForRex } from "@/lib/chat.functions";
 import { createRexOperationApproval, consumeRexOperationApproval, finishRexOperationApproval, readPrivateChatForRex, readRexWorkspaceData } from "@/lib/rex.operator.functions";
-import { executeApprovedRexMailboxAction } from "@/lib/professional-mailbox.functions";
+import { executeApprovedRexMailboxAction, searchProfessionalMessagesForRex } from "@/lib/professional-mailbox.functions";
 import { getLocalRexConfig } from "@/features/assist/local-memory";
 import { appendLocalRexConversationMessages, buildLocalRexMemoryContext, deleteLocalRexMemoryEntry, getLocalRexConversation, getLocalRexMemorySettings, listLocalRexConversations, saveLocalRexMemoryEntry, type RexMemorySettings } from "@/features/assist/local-memory";
 import { NAVIGATION_DESTINATIONS } from "@/features/assist/navigation.registry";
@@ -369,6 +369,61 @@ export function EliteAssist({
       setMsgs(current => [...current, { role: "assistant", content: reply }]);
       await persistMessage("assistant", reply);
       toast.error("Mailbox action failed.");
+    } finally { setBusy(false); }
+  }
+
+  /**
+   * Rex specific-message step 1: the owner tapped "Approve & Search".
+   * This ONLY searches the Gmail folder (read-only) and posts a second
+   * card listing the exact matches. Nothing is moved/deleted here — the
+   * owner must still tap Approve & Execute on that matches card, which
+   * goes through the signed mailbox_action approval receipt.
+   */
+  async function approveMailboxSearchFromCard(payload: { action: string; folder: string; query: string; profileId: string; summary?: string | undefined }) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const profileId = payload.profileId?.trim() || mailboxContext?.profileId || "";
+      const folder = payload.folder || mailboxContext?.folder || "Inbox";
+      const result = await searchProfessionalMessagesForRex({ data: { profileId, folder, query: payload.query } }) as {
+        profileId?: string; total?: number; found?: number; truncated?: boolean;
+        messages?: { id: string; from: string; subject: string; date: string }[];
+      };
+      const found = Array.isArray(result?.messages) ? result.messages : [];
+      const actionLabels: Record<string, string> = {
+        trash: "Move to Trash", restore: "Restore to Inbox", read: "Mark read", unread: "Mark unread", delete: "Delete forever",
+      };
+      const label = actionLabels[payload.action] ?? payload.action;
+      // Replace the search card with its done state, then post the matches card.
+      const searchTag = "[[REX_MAILBOX_SEARCH_APPROVAL:" + encodeURIComponent(JSON.stringify(payload)) + "]]";
+      setMsgs(current => current.map(message => message.role === "assistant" && message.content.includes(searchTag)
+        ? { ...message, content: message.content.replace(searchTag, "[[REX_MAILBOX_SEARCH_DONE]]") }
+        : message));
+      if (!found.length) {
+        const reply = "I searched " + folder + " for \"" + payload.query + "\" and found no messages. Nothing was changed in Gmail.";
+        setMsgs(current => [...current, { role: "assistant", content: reply }]);
+        await persistMessage("assistant", reply);
+        toast.info("No matching messages found.");
+        return;
+      }
+      const preview = found.slice(0, 8).map((m) => "• " + (m.from || "Sender unavailable") + " — " + (m.subject || "(no subject)")).join("\n");
+      const mailboxPayload = {
+        action: payload.action,
+        folder,
+        profileId: result.profileId ?? profileId,
+        messageIds: found.map((m) => m.id),
+        summary: label + " " + found.length + " matching message(s) in " + folder + " for \"" + payload.query + "\"" + (result.truncated ? " (showing first " + found.length + " of " + (result.total ?? found.length) + " matches)" : "") + ".\n" + preview,
+      };
+      const markerTag = "[[REX_MAILBOX_APPROVAL:" + encodeURIComponent(JSON.stringify(mailboxPayload)) + "]]";
+      const reply = "Found " + found.length + " matching message(s) in " + folder + " for \"" + payload.query + "\". Review them below — nothing has been changed yet. Tap Approve & Execute only if these are exactly the messages you want to " + label.toLowerCase() + ".\n\n" + markerTag;
+      setMsgs(current => [...current, { role: "assistant", content: reply }]);
+      await persistMessage("assistant", reply);
+      toast.success("Found " + found.length + " matching message(s).");
+    } catch (error) {
+      const reply = error instanceof Error ? error.message : "The mailbox search could not be completed. Nothing was changed in Gmail.";
+      setMsgs(current => [...current, { role: "assistant", content: reply }]);
+      await persistMessage("assistant", reply);
+      toast.error("Mailbox search failed.");
     } finally { setBusy(false); }
   }
 
@@ -2186,6 +2241,8 @@ export function EliteAssist({
               onApproveCampaign={(id, scheduledAt, mode) => void approveCampaignFromCard(id, scheduledAt, mode)}
               onApproveMailbox={(payload) => void approveMailboxFromCard(payload)}
               onCancelMailbox={(payload) => { const tag = "[[REX_MAILBOX_APPROVAL:" + encodeURIComponent(JSON.stringify(payload)) + "]]"; setMsgs(current => current.map(message => message.role === "assistant" && message.content.includes(tag) ? { ...message, content: message.content.replace(tag, "[[REX_MAILBOX_CANCELLED]]") } : message)); }}
+              onApproveMailboxSearch={(payload) => void approveMailboxSearchFromCard(payload)}
+              onCancelMailboxSearch={(payload) => { const tag = "[[REX_MAILBOX_SEARCH_APPROVAL:" + encodeURIComponent(JSON.stringify(payload)) + "]]"; setMsgs(current => current.map(message => message.role === "assistant" && message.content.includes(tag) ? { ...message, content: message.content.replace(tag, "[[REX_MAILBOX_SEARCH_CANCELLED]]") } : message)); }}
               onApproveAction={(id) => void approveActionFromCard(id)}
               onApproveChat={(payload) => void approveChatMessage(payload)}
               onApproveChatRead={(payload) => void approveChatRead(payload)}
@@ -2320,6 +2377,8 @@ function AssistantReply({
   onApproveCampaign,
   onApproveMailbox,
   onCancelMailbox,
+  onApproveMailboxSearch,
+  onCancelMailboxSearch,
   onApproveAction,
   onApproveChat,
   onApproveChatRead,
@@ -2350,6 +2409,8 @@ function AssistantReply({
   onApproveCampaign: (id: string, scheduledAt: string, mode?: "send" | "schedule") => void;
   onApproveMailbox: (payload: { action: string; folder: string; profileId: string; messageIds: string[]; summary?: string | undefined }) => void;
   onCancelMailbox: (payload: { action: string; folder: string; profileId: string; messageIds: string[]; summary?: string | undefined }) => void;
+  onApproveMailboxSearch: (payload: { action: string; folder: string; query: string; profileId: string; summary?: string | undefined }) => void;
+  onCancelMailboxSearch: (payload: { action: string; folder: string; query: string; profileId: string; summary?: string | undefined }) => void;
   onApproveAction: (id: string) => void;
   onApproveChat: (payload: { recipient: string; body: string }) => void;
   onApproveChatRead: (payload: { contactName: string; limit: number }) => void;
@@ -2416,6 +2477,26 @@ function AssistantReply({
           folder: value.folder,
           profileId: typeof value.profileId === "string" ? value.profileId : "",
           messageIds: Array.isArray(value.messageIds) ? value.messageIds.map(String).filter((id) => /^(\d{1,64}|u\d{1,20})$/.test(id)).slice(0, 500) : [],
+          summary: typeof value.summary === "string" ? value.summary : undefined,
+        };
+      }
+    }
+  } catch {}
+  const mailboxSearchApproval = content.match(/\[\[REX_MAILBOX_SEARCH_APPROVAL:([^\]]+)\]\]/i);
+  const mailboxSearchDone = content.includes("[[REX_MAILBOX_SEARCH_DONE]]");
+  const mailboxSearchCancelled = content.includes("[[REX_MAILBOX_SEARCH_CANCELLED]]");
+  let mailboxSearchPayload: { action: string; folder: string; query: string; profileId: string; summary?: string | undefined } | null = null;
+  try {
+    if (mailboxSearchApproval?.[1]) {
+      const value = JSON.parse(decodeURIComponent(mailboxSearchApproval[1])) as { action?: unknown; folder?: unknown; query?: unknown; profileId?: unknown; summary?: unknown };
+      const validSearchActions = ["trash", "restore", "read", "unread", "delete"];
+      const validSearchFolders = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"];
+      if (typeof value.action === "string" && validSearchActions.includes(value.action) && typeof value.folder === "string" && validSearchFolders.includes(value.folder) && typeof value.query === "string" && value.query.trim()) {
+        mailboxSearchPayload = {
+          action: value.action,
+          folder: value.folder,
+          query: value.query.slice(0, 180),
+          profileId: typeof value.profileId === "string" ? value.profileId : "",
           summary: typeof value.summary === "string" ? value.summary : undefined,
         };
       }
@@ -2554,7 +2635,7 @@ function AssistantReply({
   try { if (chatApproval?.[1]) { const value = JSON.parse(decodeURIComponent(chatApproval[1])) as { recipient?: unknown; body?: unknown }; if (typeof value.recipient === "string" && typeof value.body === "string") chatPayload = { recipient: value.recipient, body: value.body }; } } catch {}
   const [alreadyApproved] = useState(() => { const id = campaignApproval?.[1]; if (!id || typeof window === "undefined") return false; try { return Boolean(window.localStorage.getItem("rex-approved-campaign:" + id)); } catch { return false; } });
   const text = content
-    .replace(/\[\[(SHOW|GO|SUGGEST|APPROVE_CAMPAIGN|CAMPAIGN_APPROVED|REX_APPROVAL|REX_APPROVED|REX_EXPIRED|REX_ACTION_DONE|REX_CHAT_APPROVAL|REX_CHAT_READ_APPROVAL|REX_WORKSPACE_READ_APPROVAL|REX_WORKSPACE_EXPORT_APPROVAL|REX_ACTIVE_WORKSPACE_READ_APPROVAL|REX_ACTIVE_WORKSPACE_EXPORT_APPROVAL|REX_IMPORT_APPROVAL|REX_TEMPLATE_WRITE_APPROVAL|REX_SETTING_UPDATE_APPROVAL|REX_PLANNER_CREATE_APPROVAL|REX_SMART_FILL_APPROVAL|REX_MEMORY_DELETE_APPROVAL|REX_MEMORY_SAVE_APPROVAL|REX_LOGOUT_APPROVAL|REX_LOGOUT_CANCELLED|REX_LOGOUT_DONE|REX_LOGOUT_EXPIRED|REX_MAILBOX_APPROVAL|REX_MAILBOX_DONE|REX_MAILBOX_CANCELLED):[^\]]*\]\]/gi, "")
+    .replace(/\[\[(SHOW|GO|SUGGEST|APPROVE_CAMPAIGN|CAMPAIGN_APPROVED|REX_APPROVAL|REX_APPROVED|REX_EXPIRED|REX_ACTION_DONE|REX_CHAT_APPROVAL|REX_CHAT_READ_APPROVAL|REX_WORKSPACE_READ_APPROVAL|REX_WORKSPACE_EXPORT_APPROVAL|REX_ACTIVE_WORKSPACE_READ_APPROVAL|REX_ACTIVE_WORKSPACE_EXPORT_APPROVAL|REX_IMPORT_APPROVAL|REX_TEMPLATE_WRITE_APPROVAL|REX_SETTING_UPDATE_APPROVAL|REX_PLANNER_CREATE_APPROVAL|REX_SMART_FILL_APPROVAL|REX_MEMORY_DELETE_APPROVAL|REX_MEMORY_SAVE_APPROVAL|REX_LOGOUT_APPROVAL|REX_LOGOUT_CANCELLED|REX_LOGOUT_DONE|REX_LOGOUT_EXPIRED|REX_MAILBOX_APPROVAL|REX_MAILBOX_DONE|REX_MAILBOX_CANCELLED|REX_MAILBOX_SEARCH_APPROVAL|REX_MAILBOX_SEARCH_DONE|REX_MAILBOX_SEARCH_CANCELLED):[^\]]*\]\]/gi, "")
     .replace(/\[\[(?:REX_LOGOUT_APPROVAL|REX_LOGOUT_CANCELLED|REX_LOGOUT_DONE|REX_LOGOUT_EXPIRED)\]\]/gi, "")    .replace(/\[\[REX_[A-Z0-9_]+(?::[^\]]*)?\]\]/gi, "")
 
     .replace(/\[\[DESTINATION_LABEL:[^\]]*\]\]/gi, "")
@@ -2887,6 +2968,35 @@ function AssistantReply({
       )}
       {mailboxDone && <span role="status" className="mt-2 inline-flex rounded-full bg-green-100 px-3 py-1.5 text-[12px] font-semibold text-green-800">✓ Approved — mailbox action completed</span>}
       {mailboxCancelled && <span role="status" className="mt-2 inline-flex rounded-full bg-soft px-3 py-1.5 text-[12px] font-semibold text-ink-soft">Cancelled — nothing was changed in Gmail.</span>}
+      {mailboxSearchPayload && !mailboxSearchDone && !mailboxSearchCancelled && (
+        <div className="mt-2 rounded-xl border border-brand/40 bg-brand/5 p-3">
+          <p className="text-[12px] font-bold text-ink">Ready to search — needs your approval</p>
+          <p className="mt-1 text-[12px] text-ink-soft">
+            {mailboxSearchPayload.summary?.trim()
+              ? mailboxSearchPayload.summary
+              : "Search " + mailboxSearchPayload.folder + " for \"" + mailboxSearchPayload.query + "\""}
+            {" "}Approving only searches Gmail and shows you the exact matches — nothing is moved or deleted yet.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onApproveMailboxSearch(mailboxSearchPayload!)}
+              className="rounded-full bg-brand px-4 py-2 text-[12px] font-semibold text-primary-foreground"
+            >
+              Approve &amp; Search
+            </button>
+            <button
+              type="button"
+              onClick={() => onCancelMailboxSearch(mailboxSearchPayload!)}
+              className="rounded-full border border-line bg-white px-4 py-2 text-[12px] font-semibold text-ink"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {mailboxSearchDone && <span role="status" className="mt-2 inline-flex rounded-full bg-green-100 px-3 py-1.5 text-[12px] font-semibold text-green-800">✓ Search done — check the matches card below</span>}
+      {mailboxSearchCancelled && <span role="status" className="mt-2 inline-flex rounded-full bg-soft px-3 py-1.5 text-[12px] font-semibold text-ink-soft">Search cancelled — nothing was searched or changed.</span>}
       {(campaignApproved || alreadyApproved) && <span role="status" className="mt-2 inline-flex rounded-full bg-green-100 px-3 py-1.5 text-[12px] font-semibold text-green-800">✓ {(campaignApproved?.[2] ?? (campaignApproval?.[1] && alreadyApproved ? window.localStorage.getItem("rex-approved-campaign:" + campaignApproval[1]) : null)) === "schedule" ? "Approved — scheduled" : "Approved — sending"}</span>}
       {g && (PLACE_LABEL[goId] || NAVIGATION_DESTINATIONS.some(destination => destination.place === goId) || goId.startsWith("tracker-run-") || goId.startsWith("rex-destination-") || goId.startsWith("rex-feature-")) && (
         <button

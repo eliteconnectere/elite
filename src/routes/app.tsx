@@ -1167,7 +1167,53 @@ function Workspace() {
     })),
     ...applicationSearchExtras,
   ]);
+  // Workspace Inbox notification: live unread count for the Inbox button,
+  // refreshed quietly in the background (no reload, no opening the Inbox).
+  // Clears to the just-seen count when the owner opens the Inbox.
+  const [inboxUnread, setInboxUnread] = useState(0);
+  const [inboxNewArrival, setInboxNewArrival] = useState(false);
+  const inboxUnreadSeenRef = useRef<number | null>(null);
+  const inboxWatcherBusyRef = useRef(false);
+  useEffect(() => {
+    if (!signedIn || !profiles.length) return;
+    let cancelled = false;
+    const checkInbox = async () => {
+      if (cancelled || inboxWatcherBusyRef.current || document.hidden) return;
+      inboxWatcherBusyRef.current = true;
+      try {
+        const { listProfessionalMessages } = await import("@/lib/professional-mailbox.functions");
+        const profileId = profiles[0]?.id;
+        if (!profileId) return;
+        const result = await listProfessionalMessages({ data: { profileId, folder: "Inbox", offset: 0 } }) as { unread?: number; total?: number };
+        if (cancelled) return;
+        const unread = Number(result?.unread ?? 0);
+        setInboxUnread(unread);
+        if (inboxUnreadSeenRef.current != null && unread > inboxUnreadSeenRef.current) {
+          setInboxNewArrival(true);
+          try { playSound("message"); } catch {}
+          try { vibrate([40, 60, 40]); } catch {}
+          try { showSystemNotification("New email in your Inbox", unread + " unread message(s) waiting. Tap Inbox to open them."); } catch {}
+        }
+        inboxUnreadSeenRef.current = unread;
+      } catch {
+        // Quiet watcher: a failed background check never disturbs the workspace.
+      } finally {
+        inboxWatcherBusyRef.current = false;
+      }
+    };
+    void checkInbox();
+    const timer = window.setInterval(() => { void checkInbox(); }, 60_000);
+    const onVisible = () => { if (!document.hidden) void checkInbox(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [signedIn, profiles]);
   const [inboxOpen, setInboxOpen] = useState(false);
+  useEffect(() => {
+    if (!inboxOpen) return;
+    // Opening the Inbox acknowledges the badge + new-arrival alert.
+    setInboxNewArrival(false);
+    inboxUnreadSeenRef.current = inboxUnread;
+  }, [inboxOpen, inboxUnread]);
   // Live Professional Inbox selection, published up so Rex can prepare a
   // mailbox approval card for the exact messages the owner selected there.
   // This is read-only context for Rex; execution still requires the tapped
@@ -6566,9 +6612,15 @@ function removeCategory(kind: "duplicate" | "risky") {
                   <Mail className="size-3.5" /> Multi-Recipient
                 </button>
               )}
-              <button type="button" onClick={() => setInboxOpen(true)}
-                className="flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-semibold text-ink-soft transition-colors hover:bg-white">
+              <button type="button" onClick={() => setInboxOpen(true)} aria-label={inboxUnread > 0 ? "Inbox, " + inboxUnread + " unread messages" : "Inbox"}
+                className="relative flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-semibold text-ink-soft transition-colors hover:bg-white">
                 <Inbox className="size-3.5" /> Inbox
+                {inboxUnread > 0 && (
+                  <span role="status" aria-label={inboxUnread + " unread"}
+                    className={`absolute -right-1 -top-1 flex min-w-5 items-center justify-center rounded-full px-1 py-0.5 text-[10px] font-bold leading-none text-white ${inboxNewArrival ? "animate-bounce bg-red-600" : "bg-brand"}`}>
+                    {inboxUnread > 99 ? "99+" : inboxUnread}
+                  </span>
+                )}
               </button>
             </div>
           </div>

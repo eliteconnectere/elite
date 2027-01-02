@@ -67,6 +67,55 @@ export const listProfessionalMessages = createServerFn({ method: "POST" })
     };
   });
 
+/**
+ * Rex step 1 of "find specific messages": search the mailbox by sender /
+ * subject / keyword and return the exact matching Gmail IDs + previews.
+ * READ-ONLY — this only finds messages. Nothing is moved or deleted here;
+ * the caller (Rex approval card) must still get the owner's tapped
+ * Approve on the exact IDs before executeApprovedRexMailboxAction runs.
+ * Supports Gmail-style queries: from:..., subject:..., to:..., or plain text.
+ */
+export const searchProfessionalMessagesForRex = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { profileId: string; folder: string; query: string }) => {
+    const profileId = String(input?.profileId ?? "").trim();
+    const folder = String(input?.folder ?? "Inbox");
+    const query = String(input?.query ?? "").trim().slice(0, 180);
+    if (!profileId || !FOLDERS.includes(folder as Folder) || !query) throw new Error("Choose a connected Gmail account, a folder, and what to search for (sender, subject or keyword).");
+    return { profileId, folder: folder as Folder, query };
+  })
+  .handler(async ({ data, context }) => {
+    const effectiveProfileId = await resolveMailboxProfileId(context.userId, data.profileId);
+    const { profile, appPassword } = await mailboxContext(context.userId, effectiveProfileId);
+    const { fetchProfessionalMailbox } = await import("@/worker/inboxCleanupMail");
+    // Page through matches (100 per page, up to 500) so a sender with
+    // hundreds of messages is found completely, not just the newest screen.
+    const all: { id: string; from: string; subject: string; date: string }[] = [];
+    let offset = 0;
+    let total = 0;
+    for (let page = 0; page < 5; page += 1) {
+      const result = await fetchProfessionalMailbox(profile.account_email, appPassword, data.folder, data.query, offset, 100);
+      total = result.total;
+      for (const message of result.messages) {
+        if (/^(\d{1,64}|u\d{1,20})$/.test(message.gmailMessageId)) {
+          all.push({ id: message.gmailMessageId, from: message.from, subject: message.subject, date: message.date });
+        }
+      }
+      if (!result.hasMore || all.length >= 500) break;
+      offset = result.nextOffset;
+    }
+    return {
+      profileId: effectiveProfileId,
+      account: profile.account_email,
+      folder: data.folder,
+      query: data.query,
+      total,
+      found: all.length,
+      truncated: total > all.length,
+      messages: all.slice(0, 500),
+    };
+  });
+
 export const getProfessionalMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { profileId: string; folder: string; messageId: string }) => {
