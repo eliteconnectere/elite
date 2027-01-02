@@ -1199,8 +1199,9 @@ function Workspace() {
           if (cancelled) return;
           if (saved) {
             knownIds = new Set(Array.isArray(saved.known_message_ids) ? saved.known_message_ids.map(String) : []);
-            setInboxNoticeCount(Number(saved.pending_count) || 0);
-            setInboxNewArrival((Number(saved.pending_count) || 0) > 0);
+            inboxNoticeCountRef.current = Number(saved.pending_count) || 0;
+            setInboxNoticeCount(inboxNoticeCountRef.current);
+            setInboxNewArrival(inboxNoticeCountRef.current > 0);
           } else {
             // First-time baseline: don't alert for mail that existed before setup.
             knownIds = currentIds;
