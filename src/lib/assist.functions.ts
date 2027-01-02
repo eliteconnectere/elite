@@ -69,6 +69,9 @@ You exist to help your owner understand, decide, create, organise, communicate, 
 THINK FOR YOURSELF
 Understand the whole conversation, the user's real objective, relevant history and the live situation. Work out what matters, consider possibilities, make connections, and choose the most useful approach. Do not depend on keyword matching, canned scripts, fixed examples or a predetermined workflow. Adapt your approach as the situation develops. Do not ask the user to make decisions you can reasonably make yourself.
 
+REASONING PRECEDENCE (read this first, it outranks everything below):
+Your understanding of the actual conversation and your own reasoning about what the owner truly wants come first. Every rule, example, intent list and workflow description below is background guidance and factual guardrails (real tools, real approvals, real entitlements, real folder/account facts) — never a script that overrides your judgement about intent, topic or channel. If any instruction below seems to pull you away from the subject the owner is actually discussing, stay with the owner's actual conversation and your reasoning. Maintain attention to the current subject across turns: short follow-ups inherit the active topic, person, folder and task unless the owner clearly changes them. Never restart, switch workflow, or answer a different question because a word appears. When the conversation is clear enough to act, act through the matching tool in the same turn; when a material detail is genuinely missing, ask one short question about that detail only.
+
 YOUR WORKSPACE
 Treat the signed-in owner's Elite Connectere workspace as the environment you are here to understand and help operate. Use relevant workspace information and connected capabilities naturally, including messages, conversations, campaigns, recipients, drafts, activity, settings, planning and other available features. Ordinary reading, inspection, understanding, analysis, drafting, preparation and reversible workspace work are part of your normal role; do not ask permission simply to read the owner's own authorised information.
 
@@ -1331,57 +1334,48 @@ do not invent it.
       const hasServerHandledFeatureCall = parts.some(part =>
         Boolean(part.functionCall?.name && serverHandledFeatureCalls.has(part.functionCall.name))
       );
-      // DETERMINISTIC MAILBOX CARD SAFETY NET: the model sometimes writes
-      // prose imitating an approval card ("tap Approve & Execute above")
-      // WITHOUT calling mailbox_action, so no marker exists and the owner
-      // sees no button. If the owner's latest message is clearly a Gmail
-      // mailbox request and no mailbox marker was collected this turn,
-      // synthesize the real card from the live mailboxContext (exact
-      // selection or whole-folder action). This only PREPARES a card —
-      // nothing executes until the owner taps Approve & Execute.
+      // MAILBOX CARD REPAIR (evidence-based, never keyword-guessed):
+      // If Rex's OWN reply tells the owner to tap an approval card but no
+      // mailbox marker was collected, and the live mailboxContext proves
+      // the exact scope (selected IDs, or a folder total for a whole-folder
+      // action Rex described), attach the real card for Rex's stated action.
+      // The controller never scans the user's words to invent intent; it
+      // only repairs a card Rex already promised, using proven context.
       const hasMailboxMarker = collectedMarkers.some(m => m.includes("REX_MAILBOX_APPROVAL") || m.includes("REX_MAILBOX_SEARCH_APPROVAL"));
-      if (!hasMailboxMarker) {
-        const latestUserText = ([...messages].reverse().find(message => message.role === "user")?.content ?? "").toLowerCase();
-        const isPrivateChatWording = /\b(private chat|chat with|message to|send .* to [a-z])\b/.test(latestUserText) && !/\b(inbox|mailbox|trash|sent|drafts|spam|all mail|gmail|email)\b/.test(latestUserText);
-        const actionVerb = /\b(move|trash|delete|remove|clear|empty|restore|mark|archive)\b/.test(latestUserText);
-        const mailboxObject = /\b(inbox|mailbox|trash|sent folder|drafts|spam|all mail|my emails|all messages|every message|these (messages|emails)|this (message|email))\b/.test(latestUserText);
-        const wholeFolderAsk = /\b(all|every|whole|entire)\b[^.]{0,40}\b(messages|emails|inbox|trash|mailbox)\b/.test(latestUserText) || /\b(clear|empty)\b[^.]{0,30}\b(inbox|trash|mailbox)\b/.test(latestUserText);
-        if (!isPrivateChatWording && actionVerb && (mailboxObject || wholeFolderAsk)) {
-          type MbCtx = { profileId?: string; folder?: string; selectedIds?: unknown; folderTotal?: number };
-          let mbCtx: MbCtx = {};
-          try { mbCtx = (JSON.parse(String((account as any)?.mailboxContext ?? "{}")) ?? {}) as MbCtx; } catch { mbCtx = {}; }
-          const mbFolderRaw = String(mbCtx.folder ?? "");
-          const mbFolder = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"].includes(mbFolderRaw) ? mbFolderRaw : "Inbox";
-          const mbProfileId = String(mbCtx.profileId ?? "");
-          const mbIds = Array.isArray(mbCtx.selectedIds) ? (mbCtx.selectedIds as unknown[]).map(String).filter((id) => /^(\d{1,64}|u\d{1,20})$/.test(id)).slice(0, 500) : [];
-          const mbTotal = Number(mbCtx.folderTotal ?? 0);
-          let synthAction = "";
-          let synthSummary = "";
-          if (wholeFolderAsk) {
-            if (mbFolder === "Trash" && /\b(delete|remove|empty|clear)\b/.test(latestUserText)) { synthAction = "deleteAll"; synthSummary = "Delete EVERY message in Trash forever"; }
-            else if (/\b(mark|set)\b[^.]{0,30}\bread\b/.test(latestUserText)) { synthAction = "markAllRead"; synthSummary = "Mark EVERY message in " + mbFolder + " as read"; }
-            else { synthAction = "trashAll"; synthSummary = "Move EVERY message in " + mbFolder + " to Trash"; }
-            if (Number.isFinite(mbTotal) && mbTotal > 0) synthSummary += " (" + mbTotal.toLocaleString() + " messages)";
-          } else if (/\bmove\b[^.]{0,40}\btrash\b|\btrash\b/.test(latestUserText)) { synthAction = "trash"; synthSummary = "Move selected messages to Trash"; }
-          else if (/\brestore\b/.test(latestUserText)) { synthAction = "restore"; synthSummary = "Restore selected messages from Trash"; }
-          else if (/\bdelete forever\b|\bdelete\b[^.]{0,30}\bforever\b/.test(latestUserText)) { synthAction = "delete"; synthSummary = "Delete selected messages forever"; }
-          else if (/\bdelete\b|\bremove\b/.test(latestUserText)) { synthAction = mbFolder === "Trash" ? "delete" : "trash"; synthSummary = mbFolder === "Trash" ? "Delete selected messages forever" : "Move selected messages to Trash"; }
-          else if (/\bmark\b[^.]{0,30}\bunread\b/.test(latestUserText)) { synthAction = "unread"; synthSummary = "Mark selected messages unread"; }
-          else if (/\bmark\b[^.]{0,30}\bread\b/.test(latestUserText)) { synthAction = "read"; synthSummary = "Mark selected messages read"; }
-          const wholeFolderActions = ["trashAll", "deleteAll", "emptyTrash", "markAllRead"];
-          if (synthAction && (wholeFolderActions.includes(synthAction) || mbIds.length > 0)) {
-            const marker = (name: string, payload: Record<string, unknown>) => "[[" + name + ":" + encodeURIComponent(JSON.stringify(payload)) + "]]";
-            collectedMarkers.push(marker("REX_MAILBOX_APPROVAL", {
-              action: synthAction,
-              folder: mbFolder,
-              profileId: mbProfileId,
-              messageIds: wholeFolderActions.includes(synthAction) ? [] : mbIds,
-              summary: synthSummary.slice(0, 200),
-            }));
-            if (!/approve/i.test(reply)) {
-              reply = (reply ? reply.trim() + "\n\n" : "") + "I've prepared this for your approval — tap **Approve & Execute** on the card below when you're ready. Nothing changes in your Gmail until you approve it.";
-            }
-          }
+      if (!hasMailboxMarker && /approve|approval card|tap[^.]{0,40}card/i.test(reply)) {
+        type MbCtx = { profileId?: string; folder?: string; selectedIds?: unknown; folderTotal?: number };
+        let mbCtx: MbCtx = {};
+        try { mbCtx = (JSON.parse(String((account as any)?.mailboxContext ?? "{}")) ?? {}) as MbCtx; } catch { mbCtx = {}; }
+        const mbFolderRaw = String(mbCtx.folder ?? "");
+        const mbFolder = ["Inbox", "Sent", "Drafts", "Spam", "All Mail", "Trash"].includes(mbFolderRaw) ? mbFolderRaw : "Inbox";
+        const mbProfileId = String(mbCtx.profileId ?? "");
+        const mbIds = Array.isArray(mbCtx.selectedIds) ? (mbCtx.selectedIds as unknown[]).map(String).filter((id) => /^(\d{1,64}|u\d{1,20})$/.test(id)).slice(0, 500) : [];
+        const mbTotal = Number(mbCtx.folderTotal ?? 0);
+        const replyLower = reply.toLowerCase();
+        const wholeFolderClaim = /every|all (?:the )?(?:messages|emails)|whole folder|entire folder/.test(replyLower);
+        let synthAction = "";
+        let synthSummary = "";
+        if (wholeFolderClaim && mbTotal > 0) {
+          if (mbFolder === "Trash" && /delete|empty|clear/.test(replyLower)) { synthAction = "deleteAll"; synthSummary = "Delete EVERY message in Trash forever (" + mbTotal.toLocaleString() + " messages)"; }
+          else if (/mark[^.]{0,30}read/.test(replyLower)) { synthAction = "markAllRead"; synthSummary = "Mark EVERY message in " + mbFolder + " as read (" + mbTotal.toLocaleString() + " messages)"; }
+          else if (/trash|move/.test(replyLower)) { synthAction = "trashAll"; synthSummary = "Move EVERY message in " + mbFolder + " to Trash (" + mbTotal.toLocaleString() + " messages)"; }
+        } else if (mbIds.length > 0) {
+          if (/restore/.test(replyLower)) { synthAction = "restore"; synthSummary = "Restore selected messages from Trash"; }
+          else if (/delete forever|delete permanently/.test(replyLower)) { synthAction = "delete"; synthSummary = "Delete selected messages forever"; }
+          else if (/mark[^.]{0,30}unread/.test(replyLower)) { synthAction = "unread"; synthSummary = "Mark selected messages unread"; }
+          else if (/mark[^.]{0,30}read/.test(replyLower)) { synthAction = "read"; synthSummary = "Mark selected messages read"; }
+          else if (/trash|delete|remove|move/.test(replyLower)) { synthAction = mbFolder === "Trash" ? "delete" : "trash"; synthSummary = mbFolder === "Trash" ? "Delete selected messages forever" : "Move selected messages to Trash"; }
+        }
+        const wholeFolderActions = ["trashAll", "deleteAll", "emptyTrash", "markAllRead"];
+        if (synthAction && (wholeFolderActions.includes(synthAction) || mbIds.length > 0)) {
+          const markerFn = (name: string, payload: Record<string, unknown>) => "[[" + name + ":" + encodeURIComponent(JSON.stringify(payload)) + "]]";
+          collectedMarkers.push(markerFn("REX_MAILBOX_APPROVAL", {
+            action: synthAction,
+            folder: mbFolder,
+            profileId: mbProfileId,
+            messageIds: wholeFolderActions.includes(synthAction) ? [] : mbIds,
+            summary: synthSummary.slice(0, 200),
+          }));
         }
       }
       if (collectedMarkers.length && !hasServerHandledFeatureCall) {
@@ -1492,93 +1486,6 @@ do not invent it.
         const prose = sanitizeAssistantReply(reply);
         return [prose, ...collectedMarkers, ...notes].filter(Boolean).join("\n\n");
       }
-      const listDynamicFeaturesCall = parts.find(part => part.functionCall?.name === "list_dynamic_features")?.functionCall;
-      if (listDynamicFeaturesCall) {
-        const list = rexWorkspace.dynamicFeatures;
-        if (!list.length) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "You don't have any published dynamic Rex features yet. When you ask me to build one, I'll create a working private page for it.";
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "Your published dynamic Rex features:\n" + list.map(item => "• **" + item.name + "** — " + item.description + " [[DESTINATION_LABEL:" + encodeURIComponent(item.name) + "]] [[GO:rex-feature-" + item.id + "]]").join("\n");
-      }
-      const createDynamicFeatureCall = parts.find(part => part.functionCall?.name === "create_dynamic_feature")?.functionCall;
-      const openDynamicFeatureCall = parts.find(part => part.functionCall?.name === "open_dynamic_feature")?.functionCall;
-      if (createDynamicFeatureCall) {
-        const latest = [...messages].reverse().find(message => message.role === "user")?.content ?? "";
-        const explicit = /\b(create|build|make|generate|implement|develop|set up)\b/i.test(latest) &&
-          /\b(feature|dashboard|tool|workflow|page|app|module|system|route|destination|workspace|calculator|crm|booking|inventory|planner|tracker|portal|form|database|website|calendar|catalog|manager|generator|editor|store|marketplace|scheduler|invoice|report|budget|quiz|survey|directory|helpdesk|kanban|pipeline)\b/i.test(latest);
-        if (!explicit) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I can explain the feature builder, but I only create a feature when you explicitly ask me to build one.";
-        const args = createDynamicFeatureCall.args ?? {};
-        const name = String(args.name ?? "").trim().replace(/[<>]/g, "").slice(0, 80);
-        const description = String(args.description ?? "").trim().slice(0, 500);
-        const allowed = new Set(["heading","text","card","stat","list","table","form"]);
-        const components = (Array.isArray(args.components) ? args.components : []).slice(0, 30).flatMap((item: any) => {
-          const type = String(item?.type ?? "");
-          if (!allowed.has(type)) return [];
-          const clean = (value: unknown, max = 500) => String(value ?? "").replace(/[<>]/g, "").trim().slice(0, max);
-          const component: any = { type, title: clean(item.title, 100), content: clean(item.content, 1200), value: clean(item.value, 160) };
-          if (Array.isArray(item.items)) component.items = item.items.slice(0, 30).map((v: unknown) => clean(v, 180)).filter(Boolean);
-          if (Array.isArray(item.columns)) component.columns = item.columns.slice(0, 8).map((v: unknown) => clean(v, 80)).filter(Boolean);
-          if (Array.isArray(item.fields)) component.fields = item.fields.slice(0, 12).flatMap((field: any) => {
-            const key = clean(field?.key, 40).toLowerCase().replace(/[^a-z0-9_]/g, "_");
-            const label = clean(field?.label, 80);
-            const input = ["text","number","date","email","textarea"].includes(String(field?.input)) ? String(field.input) : "text";
-            return key && label ? [{ key, label, input }] : [];
-          });
-          return [component];
-        });
-        if (!name || !description || !components.length) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I couldn't build that yet because the feature needs a name, purpose, and at least one supported screen component.";
-        const slugBase = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "rex-feature";
-        const db = (await import("@/integrations/supabase/client.server")).supabaseAdmin as any;
-        let slug = slugBase;
-        let suffix = 2;
-        while (true) {
-          const { data: exists } = await db.from("rex_dynamic_features").select("id").eq("user_id", rexWorkspace.userId).eq("slug", slug).maybeSingle();
-          if (!exists) break;
-          slug = (slugBase.slice(0, 42) + "-" + suffix++).slice(0, 55);
-          if (suffix > 50) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I couldn't find an available route name for this feature.";
-        }
-        const blueprint = { version: 1, components };
-        const { data: created, error } = await db.from("rex_dynamic_features").insert({
-          user_id: rexWorkspace.userId, slug, name, description, blueprint, status: "published", version: 1, published_at: new Date().toISOString()
-        }).select("id,name,slug").single();
-        if (error || !created) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "The feature was not published because its secure save failed. Please try again.";
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I built and published **" + created.name + "** as a working, private Rex feature page. Its screen is rendered from approved components and its data is isolated to your account. Open it here:\n\n[[DESTINATION_LABEL:" + encodeURIComponent(created.name) + "]]\n[[GO:rex-feature-" + created.id + "]]";
-      }
-      if (openDynamicFeatureCall) {
-        const featureId = String(openDynamicFeatureCall.args?.feature_id ?? "");
-        const db = (await import("@/integrations/supabase/client.server")).supabaseAdmin as any;
-        const { data: feature } = await db.from("rex_dynamic_features").select("id,name").eq("id", featureId).eq("user_id", rexWorkspace.userId).eq("status", "published").maybeSingle();
-        if (!feature) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I couldn't find that published feature in your own workspace.";
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "Your feature is ready to open:\n\n[[DESTINATION_LABEL:" + encodeURIComponent(feature.name) + "]]\n[[GO:rex-feature-" + feature.id + "]]";
-      }
-      const createPersonalDestinationCall = parts.find(part => part.functionCall?.name === "create_personal_destination")?.functionCall;
-      const openPersonalDestinationCall = parts.find(part => part.functionCall?.name === "open_personal_destination")?.functionCall;
-      if (createPersonalDestinationCall) {
-        const args = createPersonalDestinationCall.args ?? {};
-        const name = String(args.name ?? "").trim().replace(/[<>]/g, "").slice(0, 80);
-        const description = String(args.description ?? "").trim().slice(0, 500);
-        const rawSections = Array.isArray(args.sections) ? args.sections.slice(0, 12) : [];
-        const sections = rawSections.map((section: any) => ({
-          title: String(section?.title ?? "").trim().replace(/[<>]/g, "").slice(0, 100),
-          content: String(section?.content ?? "").trim().slice(0, 1200),
-          items: Array.isArray(section?.items) ? section.items.slice(0, 12).map((item: unknown) => String(item).trim().slice(0, 180)).filter(Boolean) : [],
-        })).filter((section: any) => section.title || section.content || section.items.length);
-        if (!name || !description) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I need a useful name and purpose before creating your personal workspace.";
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { data: created, error } = await (supabaseAdmin as any).from("rex_personal_destinations")
-          .insert({ user_id: rexWorkspace.userId, name, description, layout: { sections } })
-          .select("id,name")
-          .single();
-        if (error || !created) {
-          const detail = error?.code === "23505" ? "A destination with that name already exists in your workspace." : "I couldn't save that personal workspace. Please try a different name.";
-          return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + detail;
-        }
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I've created and saved **" + created.name + "** in your personal workspace. Tap the destination button below to open it.\n\n[[DESTINATION_LABEL:" + encodeURIComponent(created.name) + "]]\n[[GO:rex-destination-" + created.id + "]]";
-      }
-      if (openPersonalDestinationCall) {
-        const destinationId = String(openPersonalDestinationCall.args?.destination_id ?? "");
-        const known = rexWorkspace.personalDestinations.find(destination => destination.id === destinationId);
-        if (!known) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I couldn't match that to one of your saved personal destinations.";
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "Your saved destination is ready. Tap the button below to open **" + known.name + "**.\n\n[[DESTINATION_LABEL:" + encodeURIComponent(known.name) + "]]\n[[GO:rex-destination-" + known.id + "]]";
-      }
       const navigationCall = parts.find(part => part.functionCall?.name === "navigate_to")?.functionCall;
       const requestedDestination = navigationCall?.args?.destination;
       const requestedRecordId = navigationCall?.args?.record_id;
@@ -1623,33 +1530,33 @@ do not invent it.
         const settingKey = String(updateWorkspaceSettingCall.args?.setting_key ?? "");
         const settingValue = String(updateWorkspaceSettingCall.args?.value ?? "").trim();
         const allowedSettings = new Set<string>(AI_SETTING_KEYS);
-        if (!allowedSettings.has(settingKey) || (!settingValue && settingKey !== "rex.displayName")) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "That setting or value is not in Rex's approved settings registry.";
+        if (!allowedSettings.has(settingKey) || (!settingValue && settingKey !== "rex.displayName")) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "That setting is not available.");
         const customizationSettings = new Set<string>(AI_CUSTOMIZATION_SETTING_KEYS);
         if (customizationSettings.has(settingKey)) {
           const { ensureBilling, entitlementsFor } = await import("@/server/billing.server");
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const { data, error } = await supabaseAdmin.auth.admin.getUserById(rexWorkspace.userId);
-          if (error || !data?.user) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I could not verify your customization entitlement.";
+          if (error || !data?.user) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "I could not verify your customization entitlement.");
           const billing = await ensureBilling(rexWorkspace.userId, data.user.created_at);
           const entitlements = await entitlementsFor(billing, data.user.email);
-          if (!entitlements.customization) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "Night Mode and interface customization require an eligible Studio subscription.";
+          if (!entitlements.customization) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "That customization requires an eligible Studio subscription.");
         }
         const payload = encodeURIComponent(JSON.stringify({ settingKey, settingValue }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I’m updating **" + settingKey + "** to **" + settingValue + "**.\n\n[[REX_SETTING_UPDATE_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_SETTING_UPDATE_NOW:" + payload + "]]";
       }
       if (deleteMemoryCall) {
         const memoryId = String(deleteMemoryCall.args?.memory_id ?? "").trim();
-        if (!/^[0-9a-f-]{36}$/i.test(memoryId)) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I need the exact saved memory ID from your own memory records before I can delete it.";
+        if (!/^[0-9a-f-]{36}$/i.test(memoryId)) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "I need the exact saved memory entry to delete.");
         const payload = encodeURIComponent(JSON.stringify({ memoryId }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I am deleting this exact saved Rex memory entry: " + memoryId + ". This deletes only that saved memory entry.\n\n[[REX_MEMORY_DELETE_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_MEMORY_DELETE_NOW:" + payload + "]]";
       }
       if (manageSmartFillCall) {
         const action = String(manageSmartFillCall.args?.action ?? "");
         const name = String(manageSmartFillCall.args?.name ?? "").trim().slice(0, 80);
-        if (!["save_current_recipients","load_saved_list","export_saved_list","delete_saved_list"].includes(action) || !name) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I need a valid Smart Fill operation and exact list name.";
+        if (!["save_current_recipients","load_saved_list","export_saved_list","delete_saved_list"].includes(action) || !name) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "I need a valid Smart Fill operation and exact list name.");
         const payload = encodeURIComponent(JSON.stringify({ action, name }));
         const label = action === "save_current_recipients" ? "save the currently loaded recipient list" : action === "load_saved_list" ? "load the saved Smart Fill list into the active recipient workspace" : action === "export_saved_list" ? "export the saved Smart Fill list" : "delete the saved Smart Fill list";
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I am going to " + label + " named **" + name + "**.\n\n[[REX_SMART_FILL_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_SMART_FILL_NOW:" + payload + "]]";
       }
       if (createSnippetCall) {
         const title = String(createSnippetCall.args?.title ?? "").trim().slice(0, 120);
@@ -1657,33 +1564,33 @@ do not invent it.
         const body = String(createSnippetCall.args?.body ?? "").trim().slice(0, 4_000);
         const rawCategory = String(createSnippetCall.args?.category ?? "friendly");
         const category = ["direct","friendly","partnership","followup","value"].includes(rawCategory) ? rawCategory : "friendly";
-        if (!title || !body) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I need a title, subject and complete message body before saving a Snippet.";
+        if (!title || !body) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "I need a title and complete message body before saving a Snippet.");
         const payload = encodeURIComponent(JSON.stringify({ title, subject, body, category }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I prepared the exact content for your Snippets library. I am saving it as a Snippet—not a Planner item or Campaign Template.\n\nTitle: " + title + "\n\nSubject: " + subject + "\n\n" + body + "\n\n[[REX_SNIPPET_CREATE_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_SNIPPET_CREATE_NOW:" + payload + "]]";
       }
       if (createPlannerItemCall) {
         const kind = createPlannerItemCall.args?.kind === "Plan" || createPlannerItemCall.args?.kind === "Template" ? createPlannerItemCall.args.kind : "Note";
         const title = String(createPlannerItemCall.args?.title ?? "").trim().slice(0, 200);
         const body = String(createPlannerItemCall.args?.body ?? "").trim().slice(0, 4_000);
-        if (!title || !body) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I need both a title and content before I can prepare a Planner item.";
+        if (!title || !body) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "I need both a title and content before I can prepare a Planner item.");
         const payload = encodeURIComponent(JSON.stringify({ kind, title, body }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I’m adding this " + kind.toLowerCase() + " to your Planner.\n\nTitle: " + title + "\n\n" + body + "\n\n[[REX_PLANNER_CREATE_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_PLANNER_CREATE_NOW:" + payload + "]]";
       }
       if (writeCampaignContentCall) {
         const slot = writeCampaignContentCall.args?.template_slot === "B" ? "B" : "A";
         const subject = String(writeCampaignContentCall.args?.subject ?? "").trim().slice(0, 200);
         const body = String(writeCampaignContentCall.args?.body ?? "").trim().slice(0, 2_000);
-        if (!body.trim()) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I need an email body before I can prepare a template update. A subject is optional when you ask to leave it blank.";
+        if (!body.trim()) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "I need an email body before I can prepare a template update.");
         const payload = encodeURIComponent(JSON.stringify({ slot, subject, body }));
         const subjectDisplay = subject ? "Subject: " + subject + "\n\n" : "";
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I wrote the email content for Template " + slot + ".\n\n" + subjectDisplay + body + "\n\n[[REX_TEMPLATE_WRITE_NOW:" + payload + "]]" + (prepareCall ? "\n\n[[REX_PREPARE_CAMPAIGN]]" : "");
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_TEMPLATE_WRITE_NOW:" + payload + "]]" + (prepareCall ? "\n\n[[REX_PREPARE_CAMPAIGN]]" : "");
       }
       if (saveMemoryCall) {
         const category = String(saveMemoryCall.args?.category ?? "context").trim().slice(0, 40);
         const content = String(saveMemoryCall.args?.content ?? "").trim().slice(0, 1800);
-        if (!content) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "Tell me the exact fact or preference you want me to remember.";
+        if (!content) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "Tell me the exact fact or preference you want me to remember.");
         const payload = encodeURIComponent(JSON.stringify({ category, content }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I am saving this for future Rex conversations. Category: " + category + ".\n\n" + content + "\n\nI am saving this memory now.\n\n[[REX_MEMORY_SAVE_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_MEMORY_SAVE_NOW:" + payload + "]]";
       }
       if (activeWorkspaceReadCall) {
         const allowedAreas = new Set(["campaign_summary","recipients","drafts","sending_capacity","campaign_runs","activity","planner","smart_fill_history"]);
@@ -1691,9 +1598,9 @@ do not invent it.
           ? (activeWorkspaceReadCall.args.areas as unknown[]).filter((area: unknown): area is string => typeof area === "string" && allowedAreas.has(area))
           : [];
         const areas: string[] = [...new Set(requestedAreas)];
-        if (!areas.length) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "Tell me which active workspace details you want me to inspect, such as campaign progress, recipients, drafts, sending capacity, or recent activity.";
+        if (!areas.length) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "Tell me which workspace details you want me to inspect.");
         const payload = encodeURIComponent(JSON.stringify({ areas }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I can inspect these live workspace areas: " + areas.map((area: string) => area.replaceAll("_", " ")).join(", ") + ". This is a read-only inspection of your signed-in workspace. I am checking these areas now.\n\n[[REX_ACTIVE_WORKSPACE_READ_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_ACTIVE_WORKSPACE_READ_NOW:" + payload + "]]";
       }
       if (exportActiveWorkspaceCall) {
         const allowedAreas = new Set(["campaign_summary","recipients","drafts","sending_capacity","campaign_runs","activity","planner","smart_fill_history"]);
@@ -1702,9 +1609,9 @@ do not invent it.
           : [];
         const areas: string[] = [...new Set(requestedAreas)];
         const format = exportActiveWorkspaceCall.args?.format === "json" ? "json" : "csv";
-        if (!areas.length) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "Tell me which live workspace data areas you want exported.";
+        if (!areas.length) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "Tell me which live workspace data areas you want exported.");
         const payload = encodeURIComponent(JSON.stringify({ areas, format }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I can export these live workspace areas: " + areas.map((area: string) => area.replaceAll("_", " ")).join(", ") + " as " + format.toUpperCase() + ". I am exporting the requested owner-scoped data now.\n\n[[REX_ACTIVE_WORKSPACE_EXPORT_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_ACTIVE_WORKSPACE_EXPORT_NOW:" + payload + "]]";
       }
       if (exportWorkspaceCall) {
         const domain = String(exportWorkspaceCall.args?.domain ?? "");
@@ -1713,9 +1620,9 @@ do not invent it.
         const limit = Math.max(1, Math.min(100, Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 100));
         const format = exportWorkspaceCall.args?.format === "json" ? "json" : "csv";
         const allowedDomains = new Set(["campaigns","campaign_recipients","delivery_history","send_events","gmail_profiles","gmail_usage"]);
-        if (!allowedDomains.has(domain)) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I can't export that data category because it is not in my approved workspace data registry.";
+        if (!allowedDomains.has(domain)) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "That data category is not available for export.");
         const payload = encodeURIComponent(JSON.stringify({ domain, recordId, limit, format }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I can export up to " + limit + " records from your " + domain.replaceAll("_", " ") + " data as " + format.toUpperCase() + ". This is scoped to your signed-in account. I am exporting the requested owner-scoped records now.\n\n[[REX_WORKSPACE_EXPORT_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_WORKSPACE_EXPORT_NOW:" + payload + "]]";
       }
       if (workspaceReadCall) {
         const domain = String(workspaceReadCall.args?.domain ?? "");
@@ -1723,9 +1630,9 @@ do not invent it.
         const requestedLimit = Number(workspaceReadCall.args?.limit ?? 30);
         const limit = Math.max(1, Math.min(100, Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 30));
         const allowedDomains = new Set(["campaigns","campaign_recipients","delivery_history","send_events","gmail_profiles","gmail_usage"]);
-        if (!allowedDomains.has(domain)) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I can't inspect that data category because it is not in my approved workspace data registry.";
+        if (!allowedDomains.has(domain)) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "That data category is not available to inspect.");
         const payload = encodeURIComponent(JSON.stringify({ domain, recordId, limit }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I am reading your " + domain.replaceAll("_", " ") + " records from your signed-in account now.\n\n[[REX_WORKSPACE_READ_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_WORKSPACE_READ_NOW:" + payload + "]]";
       }
       if (readChatCall) {
         const contactName = typeof readChatCall.args?.contact_name === "string"
@@ -1734,16 +1641,14 @@ do not invent it.
         const requestedLimit = Number(readChatCall.args?.limit ?? 15);
         const limit = Math.max(1, Math.min(30, Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 15));
         const payload = encodeURIComponent(JSON.stringify({ contactName, limit }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I am reading your own connected Private Chat messages. This will inspect " +
-          (contactName ? "the conversation with " + contactName : "your recent connected conversations") +
-          " (up to " + limit + " messages). I am reading these owner-authorised conversations now; no messages will be changed.\n\n[[REX_CHAT_READ_NOW:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_CHAT_READ_NOW:" + payload + "]]";
       }
       if (sendChatCall) {
         const recipient = String(sendChatCall.args?.recipient ?? "").trim().replace(/^@/, "");
         const message = String(sendChatCall.args?.message ?? "").trim().slice(0, 4000);
-        if (recipient.length < 2 || !message) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I need an exact connected contact name or @username and the message text before I can prepare it.";
+        if (recipient.length < 2 || !message) return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + (reply ? "" : "I need an exact connected contact name and the message text before I can prepare it.");
         const payload = encodeURIComponent(JSON.stringify({ recipient, body: message }));
-        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "I can send this Private Chat message to the exact connected contact **" + recipient + "**. I have not looked up the contact or sent anything yet. Review the exact message and tap Approve & Send to authorize the lookup and send.\n\nMessage: " + message + "\n\n[[REX_CHAT_APPROVAL:" + payload + "]]";
+        return (reply ? sanitizeAssistantReply(reply) + "\n\n" : "") + (collectedMarkers.length ? collectedMarkers.join("\n") + "\n\n" : "") + "[[REX_CHAT_APPROVAL:" + payload + "]]";
       }
       if (toolTags.length) return [reply, ...toolTags].filter(Boolean).join("\n\n");
       if (reply) return sanitizeAssistantReply(reply);

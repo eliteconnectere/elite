@@ -1202,75 +1202,14 @@ export function EliteAssist({
         if (!remainingInstruction && !isClearSend) return;
       }
 
-      // SEND COMMAND: import staged list, prepare workspace campaign, show Approve. No Gemini rewrite. No validate gate.
-      if (isClearSend) {
-        const latestAssistant = [...msgs].reverse().find(message => message.role === "assistant");
-        const existingApproval = latestAssistant && messageIsUnapprovedCampaignApproval(latestAssistant.content)
-          ? latestAssistant
-          : undefined;
-        if (existingApproval) {
-          const alreadyReady = "The exact campaign approval is already displayed above. Tap **Approve & Send Now** to authorise sending. I will not send from a typed chat reply.";
-          setLastSource("local");
-          setSuggests([]);
-          setMsgs([...next, { role: "assistant", content: alreadyReady }]);
-          await persistMessage("assistant", alreadyReady);
-          return;
-        }
-        if (!onPrepareCampaign || !onExecuteCurrentCampaign) {
-          const fail = "Campaign send is not connected in this workspace session. Nothing was sent.";
-          setMsgs([...next, { role: "assistant", content: fail }]);
-          await persistMessage("assistant", fail);
-          return;
-        }
-        try {
-          let note = "";
-          if (pendingImport && onImportRecipients) {
-            const ok = onImportRecipients(pendingImport.raw, pendingImport.fileName);
-            setPendingImport(null);
-            if (!ok) {
-              const why = (typeof window !== "undefined" && (window as any).__ecLastImportError)
-                ? String((window as any).__ecLastImportError)
-                : "Could not import the staged list into Recipients.";
-              throw new Error(why);
-            }
-            note = " List imported.";
-            await new Promise<void>(r => setTimeout(r, 120));
-          }
-          // prepareCurrentCampaignForRex validates internally when needed — do not gate on separate validate()
-          const prepared = await onPrepareCampaign();
-          let preview: { recipientCount?: number; subject?: string; body?: string } = {};
-          try { preview = JSON.parse(prepared) as typeof preview; } catch {}
-          const recipientCount = Number(preview.recipientCount ?? 0);
-          const subject = String(preview.subject ?? "").trim();
-          const body = String(preview.body ?? "").trim();
-          if (!body) {
-            throw new Error("There is no message body in the workspace yet. Add a message (or Template A/B), then say OK send again. A subject is optional.");
-          }
-          if (recipientCount < 1) {
-            throw new Error("No eligible recipients in the workspace yet. Import a list first, then say OK send.");
-          }
-          const campaignId = "engine-approval-" + crypto.randomUUID();
-          engineSessionApprovalIds.current.add(campaignId);
-          const toolReply =
-            "Ready to send." + note +
-            "\n\nRecipients: " + recipientCount.toLocaleString() +
-            "\n\nSubject: " + subject +
-            "\n\nMessage:\n" + body +
-            "\n\nNothing has been sent yet. Tap **Approve & Send Now** to authorise this exact campaign." +
-            "\n\n[[APPROVE_CAMPAIGN:" + campaignId + ":" + new Date().toISOString() + ":send]]";
-          setLastSource("local");
-          setSuggests([]);
-          setMsgs([...next, { role: "assistant", content: toolReply }]);
-          await persistMessage("assistant", toolReply);
-          return;
-        } catch (error) {
-          const fail = error instanceof Error ? error.message : "Send preparation failed. Nothing was sent.";
-          setMsgs([...next, { role: "assistant", content: fail }]);
-          await persistMessage("assistant", fail);
-          return;
-        }
-      }
-
+      // Rex-led conversation: there is NO pre-emptive keyword send shortcut.
+      // When the owner says "send it", that message goes to Rex like every
+      // other message. Rex reads the conversation, decides whether this is
+      // really a send instruction for the campaign being discussed, and
+      // calls prepare_campaign only when its own reasoning concludes so.
+      // The final Approve & Send card still requires the owner's tap.
+      // (isClearSend is retained below only as a weak hint for legacy
+      // template-write flows; it never bypasses Rex.)
       if (pendingImport && /\b(cancel|discard)\b/i.test(content)) {
         cancelRecipientImport();
         const reply = "The staged recipient file was discarded. Nothing was imported.";
@@ -1693,7 +1632,7 @@ export function EliteAssist({
                 const body = String(preview.body ?? "");
                 if (!count || !body.trim()) throw new Error("The campaign preview is incomplete. Nothing was sent.");
                 let previewReply = "Campaign preview ready for " + count.toLocaleString() + " eligible recipients.\n\nSubject: " + subject + "\n\nMessage:\n" + body + "\n\nNothing has been sent.";
-                if (isClearSend && onExecuteCurrentCampaign) {
+                if (onExecuteCurrentCampaign) { // Rex called prepare_campaign: Rex's own decision is authoritative; the keyword hint no longer gates its card.
                   const approvalId = "engine-approval-" + crypto.randomUUID();
                   engineSessionApprovalIds.current.add(approvalId);
                   previewReply += "\n\nReview this exact campaign and approve only if you want it sent.\n\n[[APPROVE_CAMPAIGN:" + approvalId + ":" + new Date().toISOString() + ":send]]";
@@ -1834,7 +1773,7 @@ export function EliteAssist({
             appliedSlots.push(slot);
             if (index === 0) { firstSubject = subject; firstBody = body; }
           }
-          if (!isClearSend && !rawReply.includes("[[REX_PREPARE_CAMPAIGN]]")) {
+          if (!rawReply.includes("[[REX_PREPARE_CAMPAIGN]]")) { // Rex's prepare decision alone controls this; keywords never override Rex.
             const visible = rawReply
               .replace(/\[\[REX_TEMPLATE_WRITE_NOW:[^\]]+\]\]/gi, "")
               .replace(/\[\[REX_PREPARE_CAMPAIGN\]\]/gi, "")
@@ -2034,7 +1973,7 @@ export function EliteAssist({
               "\n\nNothing has been sent. Review this exact message and tell me what you want changed.";
             // A future/conditional statement about approval is not a send command.
             // Only an explicit send/execution instruction may produce the final control.
-            const explicitlyRequestsSend = isClearSend;
+            const explicitlyRequestsSend = true; // Reached only via Rex's prepare_campaign call (see gate above): Rex decided to prepare for sending, so show its approval card.
             if (explicitlyRequestsSend && selectedMode === "standard") {
               toolReply = previewText + "\n\nStandard Mode is a manual mail-app handoff, not an automated campaign sender. No approval or automatic send was created. Open an individual recipient draft only when you choose to review it; the app will not count a draft as sent.";
             } else if (explicitlyRequestsSend) {
@@ -2135,9 +2074,13 @@ export function EliteAssist({
     // Require the user's latest message to contain an explicit navigation request,
     // so capability explanations, suggestions, and accidental markers cannot move
     // the user to another screen.
-    const latestUserMessage = [...msgs].reverse().find((message) => message.role === "user");
-    const explicitNavigationRequest = Boolean(latestUserMessage && /\b(?:open|go to|take me to|bring me to|navigate to|land on|switch to|show me)\b/i.test(latestUserMessage.content) && !/\bshow me how\b/i.test(latestUserMessage.content));
-    if (!explicitNavigationRequest) return;
+    // Rex-led navigation: when Rex itself emits a GO marker for a registered
+    // destination, trust Rex's reasoning. The controller no longer re-checks
+    // the owner's wording against a verb list (voice-dictated requests often
+    // miss those verbs, which used to silently block Rex's navigation).
+    // Suggestion-only replies carry no GO marker, so capability answers and
+    // suggestions still never move the owner. Registered-destination and
+    // personal-feature pill rules below still apply as safety facts.
     const start = last.content.indexOf("[[GO:");
     if (start < 0) return;
     const end = last.content.indexOf("]]", start);
