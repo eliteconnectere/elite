@@ -648,14 +648,10 @@ function Workspace() {
   const [mode, setMode] = useState<"standard" | "elite" | "group" | "both">("standard");
   // One-time local workspace cleanup. Preserve the Supabase Master Login:
   // newly verified users must remain signed in and continue into the workspace.
-  useEffect(() => {
-    const FRESH = "ec.fresh-start.2026-10";
-    if (localStorage.getItem(FRESH)) return;
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith("ec."))
-      .forEach((k) => localStorage.removeItem(k));
-    localStorage.setItem(FRESH, "1");
-  }, []);
+  // NOTE: a previous one-time cleanup wiped every "ec.*" key, which destroyed
+  // saved validated workspaces on upgrade. Never bulk-delete workspace keys
+  // again: refresh/reopen must restore the validated list automatically.
+  // Only an explicit Reset Workspace (or data erasure) clears validation.
   // Elite Assist "show me" → switch to the right mode before the guide points at it.
   useEffect(() => {
     const on = (e: Event) => {
@@ -2783,6 +2779,10 @@ function removeCategory(kind: "duplicate" | "risky") {
       twoWay,
       tplA,
       tplB,
+      tplC,
+      tplD,
+      tplE,
+      templateCount,
       generated: generatedRef.current,
       genTab,
       delay,

@@ -140,6 +140,26 @@ export function loadWorkspace(uid: string): Partial<WorkspaceSnapshot> | null {
 export function saveWorkspace(snapshot: WorkspaceSnapshot, uid: string) {
   if (typeof window === "undefined") return;
   try {
+    // Restore-safety guard: never overwrite a validated workspace with an
+    // empty, unvalidated snapshot. This protects the common iOS race where
+    // the app is backgrounded/killed (pagehide emergency save) before the
+    // saved snapshot has finished restoring into React state — without this,
+    // reopening would ask the owner to validate all over again.
+    // Explicit actions (Reset Workspace, fresh import) clear recipients AND
+    // validated together, so they still save correctly: the guard only
+    // blocks the contradictory "no recipients + not validated" overwrite
+    // when storage already holds a validated list with recipients.
+    const hasUsableList = snapshot.recipients.length > 0 || snapshot.generated.length > 0 || snapshot.raw.trim().length > 0;
+    if (!hasUsableList && !snapshot.validated) {
+      const existingRaw = window.localStorage.getItem(wsKey(uid));
+      if (existingRaw) {
+        try {
+          const existing = JSON.parse(existingRaw) as Partial<WorkspaceSnapshot>;
+          const existingUsable = (existing.recipients?.length ?? 0) > 0 || (existing.generated?.length ?? 0) > 0 || Boolean(existing.raw?.trim());
+          if (existing.validated === true && existingUsable) return;
+        } catch { /* corrupted existing snapshot: allow the new save */ }
+      }
+    }
     window.localStorage.setItem(wsKey(uid), JSON.stringify(snapshot));
   } catch {
     /* storage full or unavailable — the session keeps working in memory */
