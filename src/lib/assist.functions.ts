@@ -1348,8 +1348,8 @@ do not invent it.
         const latestUserText = ([...messages].reverse().find(message => message.role === "user")?.content ?? "").toLowerCase();
         const isPrivateChatWording = /\b(private chat|chat with|message to|send .* to [a-z])\b/.test(latestUserText) && !/\b(inbox|mailbox|trash|sent|drafts|spam|all mail|gmail|email)\b/.test(latestUserText);
         const actionVerb = /\b(move|trash|delete|remove|clear|empty|restore|mark|archive)\b/.test(latestUserText);
-        const mailboxObject = /\b(inbox|mailbox|trash|sent folder|drafts|spam|all mail|my emails|all messages|every message|these (messages|emails)|this (message|email))\b/.test(latestUserText);
-        const wholeFolderAsk = /\b(all|every|whole|entire)\b[^.]{0,40}\b(messages|emails|inbox|trash|mailbox)\b/.test(latestUserText) || /\b(clear|empty)\b[^.]{0,30}\b(inbox|trash|mailbox)\b/.test(latestUserText);
+        const mailboxObject = /\b(inbox|mailbox|trash|sent folder|drafts|spam|all mail|my emails?|all messages?|every messages?|every emails?|these (messages?|emails?)|this (message|email))\b/.test(latestUserText);
+        const wholeFolderAsk = /\b(all|every|whole|entire)\b[^.]{0,40}\b(messages?|emails?|inbox|trash|mailbox)\b/.test(latestUserText) || /\b(clear|empty)\b[^.]{0,30}\b(inbox|trash|mailbox)\b/.test(latestUserText);
         if (!isPrivateChatWording && actionVerb && (mailboxObject || wholeFolderAsk)) {
           type MbCtx = { profileId?: string; folder?: string; selectedIds?: unknown; folderTotal?: number };
           let mbCtx: MbCtx = {};
