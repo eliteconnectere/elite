@@ -106,7 +106,7 @@ export const updateProfessionalMessages = createServerFn({ method: "POST" })
     const action = input?.action;
     const messageIds = Array.isArray(input?.messageIds) ? input.messageIds.slice(0, 100).map(String) : [];
     if (!profileId || !FOLDERS.includes(folder as Folder) || !["read", "unread", "trash", "restore", "delete", "emptyTrash", "markAllRead"].includes(action)) throw new Error("Choose a valid mailbox action.");
-    if (action !== "emptyTrash" && action !== "markAllRead" && (!messageIds.length || messageIds.some((id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))))) throw new Error("Select at least one valid message.");
+    if (action !== "emptyTrash" && action !== "markAllRead" && (!messageIds.length || messageIds.some((id) => !/^\d{1,30}$/.test(id)))) throw new Error("Select at least one valid message.");
     return { profileId, folder: folder as Folder, messageIds, action };
   })
   .handler(async ({ data, context }) => {
