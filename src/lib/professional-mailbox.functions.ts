@@ -44,7 +44,7 @@ export const listProfessionalMessages = createServerFn({ method: "POST" })
       hasMore: result.hasMore,
       nextOffset: result.nextOffset,
       messages: result.messages.map((message) => ({
-        id: String(message.uid), threadId: String(message.uid), from: message.from,
+        id: message.gmailMessageId, threadId: message.gmailMessageId, from: message.from,
         subject: message.subject, date: message.date, snippet: message.snippet,
         unread: message.unread,
       })),
@@ -56,16 +56,16 @@ export const getProfessionalMessage = createServerFn({ method: "POST" })
   .inputValidator((input: { profileId: string; folder: string; messageId: string }) => {
     const profileId = String(input?.profileId ?? "").trim();
     const folder = String(input?.folder ?? "Inbox");
-    const uid = Number(input?.messageId);
-    if (!profileId || !FOLDERS.includes(folder as Folder) || !Number.isSafeInteger(uid) || uid < 1) throw new Error("Choose a valid message first.");
-    return { profileId, folder: folder as Folder, uid };
+    const gmailMessageId = String(input?.messageId ?? "");
+    if (!profileId || !FOLDERS.includes(folder as Folder) || !/^\\d{1,30}$/.test(gmailMessageId)) throw new Error("Choose a valid message first.");
+    return { profileId, folder: folder as Folder, gmailMessageId };
   })
   .handler(async ({ data, context }) => {
     const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
     const { fetchProfessionalMessage } = await import("@/worker/inboxCleanupMail");
-    const message = await fetchProfessionalMessage(profile.account_email, appPassword, data.folder, data.uid);
+    const message = await fetchProfessionalMessage(profile.account_email, appPassword, data.folder, data.gmailMessageId);
     return {
-      id: String(message.uid), threadId: String(message.uid),
+      id: message.gmailMessageId, threadId: message.gmailMessageId,
       from: message.from, replyTo: message.replyTo, to: message.to, subject: message.subject,
       date: message.date, messageIdHeader: message.messageId,
       references: message.references, body: message.body, snippet: message.snippet,
@@ -78,17 +78,17 @@ export const replyProfessionalMessage = createServerFn({ method: "POST" })
   .inputValidator((input: { profileId: string; folder: string; messageId: string; body: string }) => {
     const profileId = String(input?.profileId ?? "").trim();
     const folder = String(input?.folder ?? "Inbox");
-    const uid = Number(input?.messageId);
+    const gmailMessageId = String(input?.messageId ?? "");
     const body = String(input?.body ?? "").trim();
-    if (!profileId || !FOLDERS.includes(folder as Folder) || !Number.isSafeInteger(uid) || uid < 1 || !body || body.length > 100000) {
+    if (!profileId || !FOLDERS.includes(folder as Folder) || !/^\\d{1,30}$/.test(gmailMessageId) || !body || body.length > 100000) {
       throw new Error("Enter a reply before sending.");
     }
-    return { profileId, folder: folder as Folder, uid, body };
+    return { profileId, folder: folder as Folder, gmailMessageId, body };
   })
   .handler(async ({ data, context }) => {
     const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
     const { fetchProfessionalMessage, sendProfessionalSmtpReply } = await import("@/worker/inboxCleanupMail");
-    const original = await fetchProfessionalMessage(profile.account_email, appPassword, data.folder, data.uid);
+    const original = await fetchProfessionalMessage(profile.account_email, appPassword, data.folder, data.gmailMessageId);
     const to = original.replyTo || original.from;
     if (!to) throw new Error("The original message has no sender address to reply to.");
     const subject = /^re:/i.test(original.subject) ? original.subject : "Re: " + original.subject;
@@ -112,5 +112,5 @@ export const updateProfessionalMessages = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { profile, appPassword } = await mailboxContext(context.userId, data.profileId);
     const { updateProfessionalMailboxMessages } = await import("@/worker/inboxCleanupMail");
-    return updateProfessionalMailboxMessages(profile.account_email, appPassword, data.folder, data.messageIds.map(Number), data.action);
+    return updateProfessionalMailboxMessages(profile.account_email, appPassword, data.folder, data.messageIds, data.action);
   });
