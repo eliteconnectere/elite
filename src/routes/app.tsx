@@ -1168,6 +1168,18 @@ function Workspace() {
     ...applicationSearchExtras,
   ]);
   const [inboxOpen, setInboxOpen] = useState(false);
+  // Live Professional Inbox selection, published up so Rex can prepare a
+  // mailbox approval card for the exact messages the owner selected there.
+  // This is read-only context for Rex; execution still requires the tapped
+  // Approve & Execute receipt in the Rex mailbox executor.
+  const [mailboxRexContext, setMailboxRexContext] = useState<{
+    profileId: string;
+    folder: string;
+    selectedIds: string[];
+    selectedCount: number;
+    openMessageId: string | null;
+    updatedAt: number;
+  } | null>(null);
   const [planner, setPlanner] = useState<PlannerItem[]>([]);
   const [smartFillHistory, setSmartFillHistory] = useState<SmartFillSet[]>([]);
 
@@ -7861,7 +7873,7 @@ function removeCategory(kind: "duplicate" | "risky") {
         />
       )}
   {inboxOpen && (
-    <ProfessionalStudio profiles={profiles} onBack={() => setInboxOpen(false)} />
+    <ProfessionalStudio profiles={profiles} onBack={() => setInboxOpen(false)} onMailboxContextChange={setMailboxRexContext} />
   )}
 
   {featureStudio && (
@@ -8865,6 +8877,7 @@ onExecuteCurrentCampaign={async () => {
           
           onGo={handleRexNavigation}
           searchResources={applicationSearchExtras}
+          mailboxContext={mailboxRexContext}
         />
       )}
 

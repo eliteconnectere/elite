@@ -274,7 +274,8 @@ Campaign rules:
 Gmail mailbox rules:
 - The Gmail mailbox and Private Chat are separate inboxes with separate approval cards. A mailbox approval card (Approve & Execute) applies only to its exact folder, action and message IDs. A Private Chat approval applies only to its exact recipient and body. Never reuse one approval for the other.
 - "Inbox", "Trash", "Sent", "Drafts", "Spam", "All Mail", "my mailbox" and "my emails" refer to Gmail folders. Delete/move/mark requests about them are mailbox_action requests — prepare the mailbox approval card, never a Private Chat preview, and never send the owner to Private Chat for them.
-- If the exact messages are not known in this conversation, say so plainly and tell the owner: open the Professional Inbox, select the exact messages, then tell Rex "prepare to move these to Trash" (or the action they want). Do not invent message IDs, senders, subjects or counts.
+- If the exact messages are not known in this conversation, say so plainly and tell the owner to open the Professional Inbox, select the exact messages there, then tell Rex "prepare to move these to Trash" (or the action they want). Do not invent message IDs, senders, subjects or counts.
+- CURRENT MAILBOX SELECTION: the account context may include mailboxContext — the owner's live Professional Inbox state published by the app: { profileId, folder, selectedIds, selectedCount, openMessageId }. When the owner says "move these to Trash", "delete these", "mark these read" (or similar) and mailboxContext.selectedIds is non-empty, that IS the exact selection: call mailbox_action with folder = mailboxContext.folder, profile_id = mailboxContext.profileId, and message_ids = mailboxContext.selectedIds exactly. Do not ask the owner to repeat the IDs. If selectedIds is empty but openMessageId is set, the owner is viewing that one message — confirm with the owner before preparing anything for it. If there is no mailboxContext at all, follow the rule above (ask the owner to select in the Professional Inbox first). Never copy IDs from an older turn if a newer mailboxContext supersedes them — always use the latest mailboxContext.
 
 Before responding, check the last several turns and ask yourself: what channel, person, message and task are already active? Continue that task unless the user explicitly changes it.
 
@@ -367,7 +368,7 @@ export const askEliteAssist = createServerFn({
         Object.entries(rawAccount).slice(0, 40).map(([name, value]) => [
           name,
           typeof value === "string"
-            ? value.slice(0, name === "campaignContext" || name === "approvedWorkspaceContext" || name === "localMemoryContext" ? 24000 : 1200)
+            ? value.slice(0, name === "campaignContext" || name === "approvedWorkspaceContext" || name === "localMemoryContext" || name === "mailboxContext" ? 24000 : 1200)
             : Array.isArray(value)
               ? value.slice(0, 30).map((item) => String(item).slice(0, 500))
               : value,
@@ -498,6 +499,13 @@ export const askEliteAssist = createServerFn({
       rexRequireApproval: false,
       rexMonitorDelivery: true,
       ...(approvedWorkspaceContext ? { approvedWorkspaceContext } : {}),
+      // Owner's live Professional Inbox selection (Gmail folder + exact
+      // selected message IDs), supplied by the owner's own app session.
+      // Read-only context: Rex may prepare a mailbox approval card from it,
+      // but nothing executes until the owner taps Approve & Execute.
+      ...(typeof data.account?.["mailboxContext"] === "string" && data.account["mailboxContext"].trim()
+        ? { mailboxContext: String(data.account["mailboxContext"]).slice(0, 12_000) }
+        : {}),
     };
 
     const key = resolveGeminiKey();

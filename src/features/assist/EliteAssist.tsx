@@ -130,6 +130,7 @@ export function EliteAssist({
   onManageSmartFill,
   resumeConversationId,
   onConfirmLogout,
+  mailboxContext,
   searchResources = [],
   initialPrompt = "",
 }: {
@@ -152,6 +153,18 @@ export function EliteAssist({
   onManageSmartFill?: (action: "save_current_recipients" | "load_saved_list" | "export_saved_list" | "delete_saved_list", name: string) => boolean;
   resumeConversationId?: string | null;
   onConfirmLogout?: () => Promise<void> | void;
+  // Live Professional Inbox selection published by the workspace (folder +
+  // selected Gmail message IDs). Read-only context so Rex can prepare a
+  // mailbox approval card for exactly what the owner selected. Execution
+  // still requires the tapped Approve & Execute receipt server-side.
+  mailboxContext?: {
+    profileId: string;
+    folder: string;
+    selectedIds: string[];
+    selectedCount: number;
+    openMessageId: string | null;
+    updatedAt: number;
+  } | null;
   searchResources?: SearchableDestination[];
   initialPrompt?: string;
 }) {
@@ -1317,6 +1330,21 @@ export function EliteAssist({
       // Live session always keeps recent turns for the model so "More details" and follow-ups work
       // even when long-term memory / history is off. saveHistory only controls DB persistence.
       const contextMessages = next.slice(-12);
+      // Professional Inbox selection: tell Rex the exact folder + Gmail IDs
+      // the owner currently has selected (or is viewing) in the mailbox, so
+      // "move these to Trash" prepares the mailbox approval card for that
+      // exact selection instead of guessing or falling back to Private Chat.
+      if (mailboxContext && mailboxContext.profileId) {
+        requestAccount["mailboxContext"] = JSON.stringify({
+          source: "Professional Inbox (owner's Gmail mailbox — NOT Private Chat)",
+          profileId: mailboxContext.profileId,
+          folder: mailboxContext.folder,
+          selectedIds: mailboxContext.selectedIds.slice(0, 500),
+          selectedCount: mailboxContext.selectedIds.length,
+          openMessageId: mailboxContext.openMessageId,
+          updatedAt: mailboxContext.updatedAt,
+        }).slice(0, 12000);
+      }
       // If a deterministic operation could not prepare the action, give the AI
       // the exact failure so it can explain the blocker without claiming success.
       const aiMessages = campaignCheckIssue

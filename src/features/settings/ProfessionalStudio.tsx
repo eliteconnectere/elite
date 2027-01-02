@@ -38,7 +38,23 @@ function writeMailboxCache(key: string, value: MailboxCache) {
   }
 }
 
-export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfile[]; onBack: () => void }) {
+export type MailboxRexContext = {
+  profileId: string;
+  folder: string;
+  selectedIds: string[];
+  selectedCount: number;
+  openMessageId: string | null;
+  updatedAt: number;
+};
+
+export function ProfessionalStudio({ profiles, onBack, onMailboxContextChange }: {
+  profiles: GmailProfile[];
+  onBack: () => void;
+  // Publishes the live folder + selection so Rex can prepare a mailbox
+  // approval card for exactly what the owner selected here. Read-only:
+  // Rex still cannot move/delete anything until the owner taps Approve.
+  onMailboxContextChange?: (context: MailboxRexContext) => void;
+}) {
   const [profileId, setProfileId] = useState(profiles[0]?.id ?? "");
   const [folder, setFolder] = useState<Folder>("Inbox");
   const [query, setQuery] = useState("");
@@ -196,6 +212,21 @@ export function ProfessionalStudio({ profiles, onBack }: { profiles: GmailProfil
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileId, folder, query]);
+
+  // Publish the live selection to the workspace so Rex receives the exact
+  // folder + selected Gmail IDs. This is what lets "move these to Trash"
+  // in Rex prepare the mailbox approval card for this selection.
+  useEffect(() => {
+    if (!onMailboxContextChange) return;
+    onMailboxContextChange({
+      profileId,
+      folder,
+      selectedIds: [...selectedIds],
+      selectedCount: selectedIds.length,
+      openMessageId: selected?.id ?? null,
+      updatedAt: Date.now(),
+    });
+  }, [onMailboxContextChange, profileId, folder, selectedIds, selected]);
 
   async function openMessage(message: MailRow) {
     setBusy(true); setError(""); setNotice("");
