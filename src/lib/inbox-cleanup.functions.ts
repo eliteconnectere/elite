@@ -109,7 +109,7 @@ export const saveInboxCleanupAppPassword = createServerFn({ method: "POST" })
       // Store only a safe diagnostic. The submitted App Password is never persisted on failure.
       await db.from("inbox_cleanup_profiles")
         .update({ connection_status: "error", last_checked_at: new Date().toISOString(), last_error: message, updated_at: new Date().toISOString() })
-        .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId).eq("enabled", true);
+        .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId);
       throw new Error(message);
     };
     try {
@@ -124,12 +124,41 @@ export const saveInboxCleanupAppPassword = createServerFn({ method: "POST" })
     }
     const { encryptConnectionKey } = await import("@/server/connectionKeyCrypto");
     const ciphertext = encryptConnectionKey(data.appPassword);
-    const { data: updated, error } = await db.from("inbox_cleanup_profiles")
-      .update({ app_password_ciphertext: ciphertext, connection_status: "connected", last_checked_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() })
-      .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId).eq("enabled", true)
-      .select("gmail_profile_id");
-    if (error) throw error;
-    if (!updated?.length) throw new Error("Select this Gmail profile in Inbox Cleanup Mode before saving its App Password.");
+    const checkedAt = new Date().toISOString();
+    // Save the verified secret independently of the profile's enabled state.
+    // Disabling, deselecting, or temporarily disconnecting Inbox Cleanup must
+    // never prevent credential storage or overwrite an existing secret.
+    const { data: existingRow, error: existingError } = await db.from("inbox_cleanup_profiles")
+      .select("gmail_profile_id")
+      .eq("user_id", context.userId)
+      .eq("gmail_profile_id", data.profileId)
+      .maybeSingle();
+    if (existingError) throw existingError;
+    if (existingRow) {
+      const { error: updateError } = await db.from("inbox_cleanup_profiles")
+        .update({ app_password_ciphertext: ciphertext, connection_status: "connected", last_checked_at: checkedAt, last_error: null, updated_at: checkedAt })
+        .eq("user_id", context.userId).eq("gmail_profile_id", data.profileId);
+      if (updateError) throw updateError;
+    } else {
+      const { error: insertError } = await db.from("inbox_cleanup_profiles").insert({
+        user_id: context.userId,
+        gmail_profile_id: data.profileId,
+        enabled: false,
+        active_days: [1, 2, 3, 4, 5],
+        start_hour: 9,
+        end_hour: 17,
+        daily_start: 3,
+        daily_increase: 2,
+        daily_maximum: 25,
+        timezone: "UTC",
+        app_password_ciphertext: ciphertext,
+        connection_status: "connected",
+        last_checked_at: checkedAt,
+        last_error: null,
+        updated_at: checkedAt,
+      });
+      if (insertError) throw insertError;
+    }
     return { ok: true as const };
   });
 
