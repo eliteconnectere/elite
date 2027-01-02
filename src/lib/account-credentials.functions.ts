@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-const validPin = (value: unknown): value is string => typeof value === "string" && /^\\d{6}$/.test(value);
+const validPin = (value: unknown): value is string => typeof value === "string" && /^\d{6}$/.test(value);
 
 export const listAccountGmailCredentials = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
