@@ -1164,12 +1164,11 @@ function Workspace() {
     })),
     ...applicationSearchExtras,
   ]);
-  // Workspace Inbox notification: live unread count for the Inbox button,
-  // refreshed quietly in the background (no reload, no opening the Inbox).
-  // Clears to the just-seen count when the owner opens the Inbox.
-  const [inboxUnread, setInboxUnread] = useState(0);
+  // Workspace Inbox badge counts newly arrived messages since the owner last
+  // acknowledged the Inbox. It is deliberately separate from Gmail unread state.
+  const [inboxNoticeCount, setInboxNoticeCount] = useState(0);
   const [inboxNewArrival, setInboxNewArrival] = useState(false);
-  const inboxUnreadSeenRef = useRef<number | null>(null);
+  const inboxKnownMessageIdsRef = useRef<Set<string> | null>(null);
   const inboxWatcherBusyRef = useRef(false);
   useEffect(() => {
     if (!signedIn || !profiles.length) return;
@@ -1181,17 +1180,24 @@ function Workspace() {
         const { listProfessionalMessages } = await import("@/lib/professional-mailbox.functions");
         const profileId = profiles[0]?.id;
         if (!profileId) return;
-        const result = await listProfessionalMessages({ data: { profileId, folder: "Inbox", offset: 0 } }) as { unread?: number; total?: number };
+        const result = await listProfessionalMessages({ data: { profileId, folder: "Inbox", offset: 0 } }) as { messages?: Array<{ id?: string }>; total?: number };
         if (cancelled) return;
-        const unread = Number(result?.unread ?? 0);
-        setInboxUnread(unread);
-        if (inboxUnreadSeenRef.current != null && unread > inboxUnreadSeenRef.current) {
-          setInboxNewArrival(true);
-          try { playSound("message"); } catch {}
-          try { vibrate([40, 60, 40]); } catch {}
-          try { showSystemNotification("New email in your Inbox", unread + " unread message(s) waiting. Tap Inbox to open them."); } catch {}
+        const currentIds = new Set((result?.messages ?? []).map((message) => String(message.id ?? "")).filter(Boolean));
+        const knownIds = inboxKnownMessageIdsRef.current;
+        if (knownIds == null) {
+          // First read establishes a baseline; existing mail is not reported as new.
+          inboxKnownMessageIdsRef.current = currentIds;
+        } else {
+          const arrived = [...currentIds].filter((id) => !knownIds.has(id)).length;
+          for (const id of currentIds) knownIds.add(id);
+          if (arrived > 0) {
+            setInboxNoticeCount((current) => current + arrived);
+            setInboxNewArrival(true);
+            try { playSound("message"); } catch {}
+            try { vibrate([40, 60, 40]); } catch {}
+            try { showSystemNotification("New email in your Inbox", arrived + " new message(s) received."); } catch {}
+          }
         }
-        inboxUnreadSeenRef.current = unread;
       } catch {
         // Quiet watcher: a failed background check never disturbs the workspace.
       } finally {
@@ -1207,10 +1213,11 @@ function Workspace() {
   const [inboxOpen, setInboxOpen] = useState(false);
   useEffect(() => {
     if (!inboxOpen) return;
-    // Opening the Inbox acknowledges the badge + new-arrival alert.
+    // Opening the Inbox acknowledges this batch of arrival notifications only.
+    // It never marks Gmail messages as read or changes Gmail unread counts.
+    setInboxNoticeCount(0);
     setInboxNewArrival(false);
-    inboxUnreadSeenRef.current = inboxUnread;
-  }, [inboxOpen, inboxUnread]);
+  }, [inboxOpen]);
   // Live Professional Inbox selection, published up so Rex can prepare a
   // mailbox approval card for the exact messages the owner selected there.
   // This is read-only context for Rex; execution still requires the tapped
@@ -6643,13 +6650,13 @@ function removeCategory(kind: "duplicate" | "risky") {
                   <Mail className="size-3.5" /> Multi-Recipient
                 </button>
               )}
-              <button type="button" onClick={() => setInboxOpen(true)} aria-label={inboxUnread > 0 ? "Inbox, " + inboxUnread + " unread messages" : "Inbox"}
+              <button type="button" onClick={() => setInboxOpen(true)} aria-label={inboxNoticeCount > 0 ? "Inbox, " + inboxNoticeCount + " new notifications" : "Inbox"}
                 className="relative flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-semibold text-ink-soft transition-colors hover:bg-white">
                 <Inbox className="size-3.5" /> Inbox
-                {inboxUnread > 0 && (
-                  <span role="status" aria-label={inboxUnread + " unread"}
+                {inboxNoticeCount > 0 && (
+                  <span role="status" aria-label={inboxNoticeCount + " new notifications"}
                     className={`absolute -right-1 -top-1 flex min-w-5 items-center justify-center rounded-full px-1 py-0.5 text-[10px] font-bold leading-none text-white ${inboxNewArrival ? "animate-bounce bg-red-600" : "bg-brand"}`}>
-                    {inboxUnread > 99 ? "99+" : inboxUnread}
+                    {inboxNoticeCount > 99 ? "99+" : inboxNoticeCount}
                   </span>
                 )}
               </button>
@@ -7967,7 +7974,7 @@ function removeCategory(kind: "duplicate" | "risky") {
         />
       )}
   {inboxOpen && (
-    <ProfessionalStudio profiles={profiles} onBack={() => setInboxOpen(false)} onMailboxContextChange={setMailboxRexContext} />
+    <ProfessionalStudio profiles={profiles} onBack={() => setInboxOpen(false)} onMailboxContextChange={setMailboxRexContext} onNotify={(message, kind) => log(message, kind)} />
   )}
 
   {featureStudio && (
