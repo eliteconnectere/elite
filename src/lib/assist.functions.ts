@@ -950,6 +950,10 @@ do not invent it.
                   required: ["action", "folder", "query"]
                 }
               }, {
+                name: "read_inbox_cleanup_status",
+                description: "Inspect the signed-in owner's Inbox Cleanup configuration and real worker activity. Report selected Gmail profiles, credential verification state, monitoring schedule, Background Worker status and latest read-only checks/errors. This is a read-only diagnostic: it does not move, delete, mark, or reply to any Gmail messages.",
+                parameters: { type: "OBJECT", properties: {}, required: [] }
+              }, {
                 name: "read_private_chat",
                 description: "Read the user's own in-app Private Chat messages (inside this app, to a named person) only when explicitly asked about Private Chat. NEVER use for Gmail mailbox email (Inbox/Trash/Sent folders) — that is mailbox_action. If contact_name is omitted, summarize latest Private Chat messages across connected conversations.",
                 parameters: { type: "OBJECT", properties: { contact_name: { type: "STRING" }, limit: { type: "INTEGER" } }, required: [] }
@@ -1326,7 +1330,7 @@ do not invent it.
       }
       const serverHandledFeatureCalls = new Set([
         "list_dynamic_features", "create_dynamic_feature", "open_dynamic_feature",
-        "create_personal_destination", "open_personal_destination",
+        "create_personal_destination", "open_personal_destination", "read_inbox_cleanup_status",
       ]);
       const hasServerHandledFeatureCall = parts.some(part =>
         Boolean(part.functionCall?.name && serverHandledFeatureCalls.has(part.functionCall.name))
@@ -1393,7 +1397,7 @@ do not invent it.
       // alongside all server-side results instead of returning after the first tool.
       const serverFeatureNames = new Set([
         "list_dynamic_features", "create_dynamic_feature", "open_dynamic_feature",
-        "create_personal_destination", "open_personal_destination",
+        "create_personal_destination", "open_personal_destination", "read_inbox_cleanup_status",
       ]);
       const serverFeatureCalls = parts.filter(part =>
         Boolean(part.functionCall?.name && serverFeatureNames.has(part.functionCall.name))
@@ -1406,6 +1410,59 @@ do not invent it.
           const call = part.functionCall;
           if (!call?.name) continue;
           const args = call.args ?? {};
+          if (call.name === "read_inbox_cleanup_status") {
+            const { data: cleanupRows, error: cleanupError } = await db.from("inbox_cleanup_profiles")
+              .select("gmail_profile_id,enabled,app_password_ciphertext,connection_status,last_checked_at,last_error,checks_today,checks_date,active_days,start_hour,end_hour,timezone,daily_start,daily_increase,daily_maximum")
+              .eq("user_id", rexWorkspace.userId)
+              .order("updated_at", { ascending: false })
+              .limit(75);
+            if (cleanupError) {
+              notes.push("I couldn't read Inbox Cleanup settings from the account database. No mailbox messages were changed.");
+              continue;
+            }
+            const rows = cleanupRows ?? [];
+            const profileIds = rows.map((row: any) => String(row.gmail_profile_id));
+            const { data: gmailRows } = profileIds.length
+              ? await db.from("gmail_profiles").select("id,account_email").eq("user_id", rexWorkspace.userId).in("id", profileIds)
+              : { data: [] };
+            const emailById = new Map((gmailRows ?? []).map((row: any) => [String(row.id), String(row.account_email ?? "")]));
+            const { data: workerSetting } = await db.from("workspace_worker_settings").select("enabled").eq("user_id", rexWorkspace.userId).maybeSingle();
+            const { data: recentEvents } = await db.from("workspace_worker_events")
+              .select("event_type,message,created_at,metadata")
+              .eq("user_id", rexWorkspace.userId)
+              .in("event_type", ["inbox_cleanup_check", "inbox_cleanup_error"])
+              .order("created_at", { ascending: false })
+              .limit(8);
+            const profiles = rows.map((row: any) => ({
+              email: emailById.get(String(row.gmail_profile_id)) || "Gmail profile " + String(row.gmail_profile_id).slice(0, 8),
+              enabled: Boolean(row.enabled),
+              credential: row.app_password_ciphertext ? String(row.connection_status ?? "unknown") : "not configured",
+              lastCheckedAt: row.last_checked_at ?? null,
+              lastError: row.last_error ?? null,
+              checksToday: Number(row.checks_today ?? 0),
+              checksDate: row.checks_date ?? null,
+              schedule: {
+                activeDays: row.active_days ?? [1,2,3,4,5],
+                startHour: Number(row.start_hour ?? 9),
+                endHour: Number(row.end_hour ?? 17),
+                timezone: String(row.timezone ?? "UTC"),
+                dailyStart: Number(row.daily_start ?? 3),
+                dailyIncrease: Number(row.daily_increase ?? 2),
+                dailyMaximum: Number(row.daily_maximum ?? 25),
+              },
+            }));
+            notes.push(
+              "Inbox Cleanup status (read-only inspection):\n" +
+              "Mode enabled on at least one profile: " + (profiles.some((profile: any) => profile.enabled) ? "yes" : "no") + "\n" +
+              "Background Worker enabled: " + (workerSetting?.enabled ? "yes" : "no") + "\n" +
+              "Configured Gmail profiles: " + profiles.length + "\n" +
+              (profiles.length ? profiles.map((profile: any) => "• " + profile.email + " — mode " + (profile.enabled ? "ON" : "OFF") + "; credential " + profile.credential + "; checks today " + profile.checksToday + "; last check " + (profile.lastCheckedAt ?? "not checked") + (profile.lastError ? "; last error: " + String(profile.lastError).slice(0, 180) : "")).join("\n") : "No Inbox Cleanup profiles are configured.") +
+              "\nRecent worker events:\n" +
+              ((recentEvents ?? []).length ? (recentEvents ?? []).map((event: any) => "• " + event.event_type + " — " + event.message + " (" + event.created_at + ")").join("\n") : "No Inbox Cleanup worker events recorded.") +
+              "\nImportant: the currently implemented worker checks connection and folder counts only. It does not automatically clean folders, move Spam messages, or send replies."
+            );
+            continue;
+          }
           if (call.name === "list_dynamic_features") {
             const list = rexWorkspace.dynamicFeatures;
             notes.push(list.length
