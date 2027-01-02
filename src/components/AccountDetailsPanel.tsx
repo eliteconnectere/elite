@@ -7,7 +7,7 @@ import { PasswordInput } from "@/components/PasswordInput";
 import { GmailCredentialVault } from "@/components/GmailCredentialVault";
 
 type Props = { email: string; profileName?: string | null; profileAvatarUrl?: string | null; entitlements?: Entitlements | null; onBack: () => void; onDeleteAccount: () => void; onOpenSubscription: () => void; initialPage?: AccountPage };
-type AccountPage = "overview" | "changePassword" | "resetPassword";
+type AccountPage = "overview" | "changePassword" | "resetPassword" | "gmailCredentials";
 const fieldClass = "mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-3 text-base text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/15";
 
 export function AccountDetailsPanel({ email, profileName, profileAvatarUrl, entitlements, onBack, onDeleteAccount, onOpenSubscription, initialPage = "overview" }: Props) {
@@ -73,7 +73,7 @@ export function AccountDetailsPanel({ email, profileName, profileAvatarUrl, enti
     } finally { setResetBusy(false); }
   }
 
-  const heading = page === "overview" ? "Account Management" : page === "changePassword" ? "Change Password" : "Reset Password";
+  const heading = page === "overview" ? "Account Management" : page === "changePassword" ? "Change Password" : page === "resetPassword" ? "Reset Password" : "Gmail Credentials";
 
   return (
     <div className="fixed inset-0 z-[60] flex min-h-[100dvh] w-full flex-col overflow-y-auto bg-white text-ink animate-fade-in">
@@ -100,7 +100,7 @@ export function AccountDetailsPanel({ email, profileName, profileAvatarUrl, enti
               <p className="mt-1 text-xs text-ink-soft">Your Google account profile.</p>
             </div>
           </section>
-          <GmailCredentialVault />
+
           {(() => {
             const plan = entitlements?.plan ?? "free";
             const labels: Record<string, string> = { starter: "Starter", standard: "Standard", premium: "Premium", promaxx: "Elite Studio ProMaxx", company: "Company", free: entitlements?.trialActive ? "Free Trial" : "Free Plan" };
@@ -117,6 +117,11 @@ export function AccountDetailsPanel({ email, profileName, profileAvatarUrl, enti
               </button>
             );
           })()}
+          <button type="button" onClick={() => setPage("gmailCredentials")} className="flex min-h-[76px] w-full items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-left active:bg-soft">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand/10"><KeyRound className="size-5 text-brand" /></span>
+            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Gmail Credentials</span><span className="mt-1 block text-xs text-ink-soft">Reveal or copy saved Inbox Cleanup App Passwords.</span></span>
+            <ChevronRight className="size-5 shrink-0 text-ink-soft" />
+          </button>
           <section className="overflow-hidden rounded-2xl border border-line divide-y divide-line">
             <button type="button" onClick={() => setPage("changePassword")} className="flex min-h-[76px] w-full items-center gap-3 px-4 py-3 text-left active:bg-soft">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand/10"><KeyRound className="size-5 text-brand" /></span>
@@ -138,6 +143,8 @@ export function AccountDetailsPanel({ email, profileName, profileAvatarUrl, enti
           </section>
         </main>
       )}
+
+      {page === "gmailCredentials" && <GmailCredentialVault onBack={() => setPage("overview")} />}
 
       {page === "changePassword" && (
         <main className="mx-auto w-full max-w-xl flex-1 p-4">
